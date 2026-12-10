@@ -82,6 +82,16 @@ type CSTState struct {
 	Transitions []CSTTransition
 	End         *CSTEnd
 	RBrace      Token
+	// Bean is set for `bean Name ... { }` states of a container workflow.
+	Bean *CSTBean
+}
+
+// CSTBean carries the header modifiers and teardown hook of a bean state.
+type CSTBean struct {
+	Mods    []Token // singleton | prototype | lazy | go
+	Needs   []Token // explicit `needs A, B` dependencies
+	Timeout *Token  // `timeout "30s"` (string token)
+	Destroy *CSTAction
 }
 
 type CSTAction struct {

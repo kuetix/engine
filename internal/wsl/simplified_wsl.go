@@ -44,6 +44,16 @@ type SimplifiedCSTModule struct {
 	Constants    *CSTConstBlock
 	Lets         []CSTLet // module-level `let name = <expr>` bindings
 	Actions      []SimplifiedCSTAction
+	Beans        []SimplifiedCSTBean // `bean` lines of a container module
+}
+
+// SimplifiedCSTBean is one `bean Name [modifiers] = action(args) [destroy action(args)]` line.
+type SimplifiedCSTBean struct {
+	Span    Span
+	NameTok Token
+	Bean    *CSTBean
+	Action  *SimplifiedCSTAction
+	Destroy *SimplifiedCSTAction
 }
 
 // SimplifiedCSTAction represents an action with its flow connections
@@ -152,6 +162,15 @@ func parseSimplifiedCSTWithFilename(src string, filename string) (*SimplifiedCST
 			}
 			cst.Actions = append(cst.Actions, *action)
 		case TokIdent:
+			// `bean Name ... = action(...)` — one container bean per line.
+			if p.cur.Lexeme == "bean" && cst.WorkflowType != nil && cst.WorkflowType.Lexeme == ContainerType {
+				bean, err := p.parseSimplifiedBean()
+				if err != nil {
+					return nil, err
+				}
+				cst.Beans = append(cst.Beans, *bean)
+				continue
+			}
 			// `let name = <expr>` — module-level binding, evaluated once on
 			// workflow entry (attached to the start state).
 			if p.cur.Lexeme == "let" {
@@ -178,7 +197,10 @@ func parseSimplifiedCSTWithFilename(src string, filename string) (*SimplifiedCST
 					// Plain identifier - peek ahead to see if it's followed by an identifier (without dot/slash) or something else
 					saved := p.cur
 					p.next()
-					if p.cur.Kind == TokIdent && !strings.ContainsAny(p.cur.Lexeme, "./") {
+					if saved.Lexeme == ContainerType && p.cur.Kind == TokIdent && p.cur.Lexeme == "bean" {
+						// `container` with no name: `bean` starts the first bean line.
+						cst.WorkflowType = &saved
+					} else if p.cur.Kind == TokIdent && !strings.ContainsAny(p.cur.Lexeme, "./") {
 						// This is a workflow type followed by name
 						cst.WorkflowType = &saved
 						nameTok := p.cur
@@ -213,6 +235,105 @@ func parseSimplifiedCSTWithFilename(src string, filename string) (*SimplifiedCST
 
 	cst.Span.End = p.cur.Pos
 	return cst, nil
+}
+
+// parseSimplifiedBean parses one container bean line:
+//
+//	bean Name [singleton|prototype|lazy|go] [needs A, B] [timeout "30s"] = mod/class.Method(args) [as Alias] [destroy mod/class.Method(args)]
+func (p *parser) parseSimplifiedBean() (*SimplifiedCSTBean, error) {
+	beanTok := p.cur
+	p.next()
+	nameTok, err := p.expect(TokIdent)
+	if err != nil {
+		return nil, err
+	}
+	b := &SimplifiedCSTBean{Span: Span{Start: beanTok.Pos}, NameTok: nameTok, Bean: &CSTBean{}}
+	if err := p.parseBeanModifiers(b.Bean); err != nil {
+		return nil, err
+	}
+	if _, err := p.expect(TokEqual); err != nil {
+		return nil, errf(p.cur.Pos, "expected '=' after 'bean %s', e.g. bean %s = mod/class.Method(...), here: ...%s...", nameTok.Lexeme, nameTok.Lexeme, p.lx.Peace(20))
+	}
+	act, err := p.parseSimplifiedAction()
+	if err != nil {
+		return nil, err
+	}
+	if err := checkBeanAction(act, nameTok.Lexeme); err != nil {
+		return nil, err
+	}
+	b.Action = act
+	if p.cur.Kind == TokIdent && p.cur.Lexeme == "destroy" {
+		p.next()
+		d, err := p.parseSimplifiedAction()
+		if err != nil {
+			return nil, err
+		}
+		if err := checkBeanAction(d, nameTok.Lexeme+" destroy"); err != nil {
+			return nil, err
+		}
+		b.Destroy = d
+	}
+	b.Span.End = p.cur.Pos
+	return b, nil
+}
+
+// checkBeanAction rejects chaining on a bean's action: a bean is one call.
+func checkBeanAction(a *SimplifiedCSTAction, what string) error {
+	if a.NextFlow != nil || a.ErrorBindingRef != nil || a.ErrorBindingAction != nil || len(a.ParallelAttrs) > 0 {
+		return &SemanticError{Msg: fmt.Sprintf("bean '%s': a bean is a single call; '->', '<-' and [count: N] are not allowed (compose in the factory workflow)", what)}
+	}
+	return nil
+}
+
+// simplifiedAction converts a parsed SWSL call into an Action.
+func simplifiedAction(a *SimplifiedCSTAction) *Action {
+	act := &Action{Name: a.QNameTok.Lexeme}
+	if idx := findLastDotOrSlash(a.QNameTok.Lexeme); idx != -1 {
+		act.Module = a.QNameTok.Lexeme[:idx]
+		act.Name = a.QNameTok.Lexeme[idx+1:]
+	}
+	for _, arg := range a.Args {
+		act.Args = append(act.Args, Expr{Raw: arg.Raw})
+	}
+	if a.AliasTok != nil {
+		act.As = a.AliasTok.Lexeme
+	}
+	return act
+}
+
+// buildSimplifiedContainer lowers the bean lines of an SWSL container module
+// to the same Workflow a WSL `container { }` produces, then validates it.
+func buildSimplifiedContainer(cst *SimplifiedCSTModule) (*Workflow, error) {
+	name := "main"
+	if cst.WorkflowName != nil {
+		name = cst.WorkflowName.Lexeme
+	}
+	if len(cst.Actions) > 0 {
+		return nil, &SemanticError{Msg: fmt.Sprintf("container '%s': an SWSL container contains 'bean' lines only, found the action '%s'", name, cst.Actions[0].QNameTok.Lexeme)}
+	}
+	if len(cst.Lets) > 0 {
+		return nil, &SemanticError{Msg: fmt.Sprintf("container '%s': 'let' is not allowed at container level; use it inside a bean's factory workflow", name)}
+	}
+	wf := &Workflow{Name: name, Type: ContainerType, States: map[string]*State{}}
+	for _, cb := range cst.Beans {
+		st := &State{Name: cb.NameTok.Lexeme, Action: simplifiedAction(cb.Action)}
+		if _, dup := wf.States[st.Name]; dup {
+			return nil, &SemanticError{Msg: fmt.Sprintf("container '%s': duplicate bean '%s'", name, st.Name)}
+		}
+		spec, err := buildBeanSpec(cb.Bean, st, name)
+		if err != nil {
+			return nil, err
+		}
+		if cb.Destroy != nil {
+			spec.Destroy = simplifiedAction(cb.Destroy)
+		}
+		st.Bean = spec
+		wf.States[st.Name] = st
+	}
+	if err := validateContainer(wf); err != nil {
+		return nil, err
+	}
+	return wf, nil
 }
 
 // parseSimplifiedLet parses a `let <name> = <expr>` line. The value runs to the
@@ -472,6 +593,19 @@ func buildSimplifiedAST(cst *SimplifiedCSTModule) (*Module, error) {
 				Value: val,
 			})
 		}
+	}
+
+	// A container module holds beans, not a chain of actions.
+	if cst.WorkflowType != nil && cst.WorkflowType.Lexeme == ContainerType {
+		wf, err := buildSimplifiedContainer(cst)
+		if err != nil {
+			return nil, err
+		}
+		mod.Workflows = append(mod.Workflows, *wf)
+		return mod, nil
+	}
+	if len(cst.Beans) > 0 {
+		return nil, &SemanticError{Msg: "simplified WSL: 'bean' lines are only allowed in a 'container' module"}
 	}
 
 	// Convert actions to a single workflow

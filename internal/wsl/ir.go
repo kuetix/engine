@@ -54,6 +54,7 @@ func BuildGraph(wf Workflow) *Graph {
 		n.ParallelCount = st.ParallelCount
 		n.Wait = st.Wait
 		n.JoinTarget = st.JoinTarget
+		n.Bean = st.Bean
 		if st.End != nil {
 			n.Terminal = true
 			n.TerminalKind = st.End.Kind

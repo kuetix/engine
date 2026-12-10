@@ -1,0 +1,269 @@
+{
+  "selective/cost": {
+    "info": {
+      "go_module": "github.com/kuetix/engine",
+      "namespace": "selective",
+      "class": "cost",
+      "label": "Cost Module",
+      "description": "Handles cost operations for selective service"
+    },
+    "methods": [
+      {
+        "value": "AcquireQuantity",
+        "label": "AcquireQuantity(quantity int64) (out0 domain.FlowStepResult)",
+        "names": "AcquireQuantity(quantity) out0",
+        "types": "AcquireQuantity(int64) domain.FlowStepResult",
+        "description": "Function with 1 input(s) and 1 output(s)",
+        "method": {
+          "go_module": "github.com/kuetix/engine",
+          "file_path": "examples/selective/modules/selective/transitions/cost.go",
+          "module_path": "examples/selective/modules",
+          "namespace": "selective",
+          "class": "cost",
+          "name": "AcquireQuantity",
+          "receiver_type": "*CostTransitions",
+          "num_in": 1,
+          "num_out": 1,
+          "arg_types": [
+            "int64"
+          ],
+          "return_types": [
+            "domain.FlowStepResult"
+          ],
+          "arg_names": [
+            "quantity"
+          ],
+          "return_names": [
+            "out0"
+          ]
+        }
+      },
+      {
+        "value": "AcquireUnitPrice",
+        "label": "AcquireUnitPrice(unit_price_minor int64, currency string) (out0 domain.FlowStepResult)",
+        "names": "AcquireUnitPrice(unit_price_minor, currency) out0",
+        "types": "AcquireUnitPrice(int64, string) domain.FlowStepResult",
+        "description": "Function with 2 input(s) and 1 output(s)",
+        "method": {
+          "go_module": "github.com/kuetix/engine",
+          "file_path": "examples/selective/modules/selective/transitions/cost.go",
+          "module_path": "examples/selective/modules",
+          "namespace": "selective",
+          "class": "cost",
+          "name": "AcquireUnitPrice",
+          "receiver_type": "*CostTransitions",
+          "num_in": 2,
+          "num_out": 1,
+          "arg_types": [
+            "int64",
+            "string"
+          ],
+          "return_types": [
+            "domain.FlowStepResult"
+          ],
+          "arg_names": [
+            "unit_price_minor",
+            "currency"
+          ],
+          "return_names": [
+            "out0"
+          ]
+        }
+      },
+      {
+        "value": "CalculateTotal",
+        "label": "CalculateTotal(quantity int64, unit_price_minor int64, currency string) (out0 domain.FlowStepResult)",
+        "names": "CalculateTotal(quantity, unit_price_minor, currency) out0",
+        "types": "CalculateTotal(int64, int64, string) domain.FlowStepResult",
+        "description": "Function with 3 input(s) and 1 output(s)",
+        "method": {
+          "go_module": "github.com/kuetix/engine",
+          "file_path": "examples/selective/modules/selective/transitions/cost.go",
+          "module_path": "examples/selective/modules",
+          "namespace": "selective",
+          "class": "cost",
+          "name": "CalculateTotal",
+          "receiver_type": "*CostTransitions",
+          "num_in": 3,
+          "num_out": 1,
+          "arg_types": [
+            "int64",
+            "int64",
+            "string"
+          ],
+          "return_types": [
+            "domain.FlowStepResult"
+          ],
+          "arg_names": [
+            "quantity",
+            "unit_price_minor",
+            "currency"
+          ],
+          "return_names": [
+            "out0"
+          ]
+        }
+      },
+      {
+        "value": "AcquireQuantity",
+        "label": "AcquireQuantity(quantity int64) (out0 domain.FlowStepResult)",
+        "names": "AcquireQuantity(quantity) out0",
+        "types": "AcquireQuantity(int64) domain.FlowStepResult",
+        "description": "Function with 1 input(s) and 1 output(s)",
+        "method": {
+          "go_module": "github.com/kuetix/engine",
+          "file_path": "examples/selective/modules/selective/transitions/cost.go",
+          "module_path": "examples/selective/modules",
+          "namespace": "selective",
+          "class": "cost",
+          "name": "AcquireQuantity",
+          "receiver_type": "*CostTransitions",
+          "num_in": 1,
+          "num_out": 1,
+          "arg_types": [
+            "int64"
+          ],
+          "return_types": [
+            "domain.FlowStepResult"
+          ],
+          "arg_names": [
+            "quantity"
+          ],
+          "return_names": [
+            "out0"
+          ]
+        }
+      },
+      {
+        "value": "AcquireUnitPrice",
+        "label": "AcquireUnitPrice(unit_price_minor int64, currency string) (out0 domain.FlowStepResult)",
+        "names": "AcquireUnitPrice(unit_price_minor, currency) out0",
+        "types": "AcquireUnitPrice(int64, string) domain.FlowStepResult",
+        "description": "Function with 2 input(s) and 1 output(s)",
+        "method": {
+          "go_module": "github.com/kuetix/engine",
+          "file_path": "examples/selective/modules/selective/transitions/cost.go",
+          "module_path": "examples/selective/modules",
+          "namespace": "selective",
+          "class": "cost",
+          "name": "AcquireUnitPrice",
+          "receiver_type": "*CostTransitions",
+          "num_in": 2,
+          "num_out": 1,
+          "arg_types": [
+            "int64",
+            "string"
+          ],
+          "return_types": [
+            "domain.FlowStepResult"
+          ],
+          "arg_names": [
+            "unit_price_minor",
+            "currency"
+          ],
+          "return_names": [
+            "out0"
+          ]
+        }
+      },
+      {
+        "value": "CalculateTotal",
+        "label": "CalculateTotal(quantity int64, unit_price_minor int64, currency string) (out0 domain.FlowStepResult)",
+        "names": "CalculateTotal(quantity, unit_price_minor, currency) out0",
+        "types": "CalculateTotal(int64, int64, string) domain.FlowStepResult",
+        "description": "Function with 3 input(s) and 1 output(s)",
+        "method": {
+          "go_module": "github.com/kuetix/engine",
+          "file_path": "examples/selective/modules/selective/transitions/cost.go",
+          "module_path": "examples/selective/modules",
+          "namespace": "selective",
+          "class": "cost",
+          "name": "CalculateTotal",
+          "receiver_type": "*CostTransitions",
+          "num_in": 3,
+          "num_out": 1,
+          "arg_types": [
+            "int64",
+            "int64",
+            "string"
+          ],
+          "return_types": [
+            "domain.FlowStepResult"
+          ],
+          "arg_names": [
+            "quantity",
+            "unit_price_minor",
+            "currency"
+          ],
+          "return_names": [
+            "out0"
+          ]
+        }
+      },
+      {
+        "value": "RenderAnswer",
+        "label": "RenderAnswer(total_minor int64, currency string) (out0 domain.FlowStepResult)",
+        "names": "RenderAnswer(total_minor, currency) out0",
+        "types": "RenderAnswer(int64, string) domain.FlowStepResult",
+        "description": "Function with 2 input(s) and 1 output(s)",
+        "method": {
+          "go_module": "github.com/kuetix/engine",
+          "file_path": "examples/selective/modules/selective/transitions/cost.go",
+          "module_path": "examples/selective/modules",
+          "namespace": "selective",
+          "class": "cost",
+          "name": "RenderAnswer",
+          "receiver_type": "*CostTransitions",
+          "num_in": 2,
+          "num_out": 1,
+          "arg_types": [
+            "int64",
+            "string"
+          ],
+          "return_types": [
+            "domain.FlowStepResult"
+          ],
+          "arg_names": [
+            "total_minor",
+            "currency"
+          ],
+          "return_names": [
+            "out0"
+          ]
+        }
+      },
+      {
+        "value": "RenderAnswer",
+        "label": "RenderAnswer(total_minor int64, currency string) (out0 domain.FlowStepResult)",
+        "names": "RenderAnswer(total_minor, currency) out0",
+        "types": "RenderAnswer(int64, string) domain.FlowStepResult",
+        "description": "Function with 2 input(s) and 1 output(s)",
+        "method": {
+          "go_module": "github.com/kuetix/engine",
+          "file_path": "examples/selective/modules/selective/transitions/cost.go",
+          "module_path": "examples/selective/modules",
+          "namespace": "selective",
+          "class": "cost",
+          "name": "RenderAnswer",
+          "receiver_type": "*CostTransitions",
+          "num_in": 2,
+          "num_out": 1,
+          "arg_types": [
+            "int64",
+            "string"
+          ],
+          "return_types": [
+            "domain.FlowStepResult"
+          ],
+          "arg_names": [
+            "total_minor",
+            "currency"
+          ],
+          "return_names": [
+            "out0"
+          ]
+        }
+      }
+    ]
+  }
+}

@@ -79,3 +79,15 @@ func (hw *handleWorkflow) GetEngineName() string {
 func (hw *handleWorkflow) GetWorker() *Worker {
 	return hw.Worker
 }
+
+// processSchemas runs already-built schemas on a fresh engine and worker; the
+// container runtime uses it to run one bean factory at a time.
+func (hw *handleWorkflow) processSchemas(c context.Context, workflowName string, schemas map[string]interface{}, workflowContext *map[string]interface{}) map[string]*WorkerResponse {
+	worker := NewWorkflowWorker(NewWorkflowContext(workflowContext), hw.transitions, hw.options)
+	worker.SetDebug(hw.options["debug"].(bool))
+	hw.Worker = &worker
+	workflowEngine := NewWorkflowEngine(hw.GetEngineName(), hw.Application)
+	hw.Engine = &workflowEngine
+	workflowEngine.SetPreventLogError(hw.options["preventLogError"].(bool))
+	return workflowEngine.(*Engine).ProcessSchemas(c, workflowName, schemas, worker)
+}

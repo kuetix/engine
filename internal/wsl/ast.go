@@ -95,6 +95,8 @@ type State struct {
 	// Wait (join) state: block until all branches of JoinTarget finish.
 	Wait       bool
 	JoinTarget string
+	// Bean is set for `bean` states of a container workflow.
+	Bean *BeanSpec
 }
 
 type Action struct {
@@ -183,6 +185,8 @@ type Node struct {
 	ParallelCount int
 	Wait          bool
 	JoinTarget    string
+	// Bean is set for nodes that come from a container `bean` state.
+	Bean *BeanSpec
 }
 
 type Edge struct {

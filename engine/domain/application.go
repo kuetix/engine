@@ -3,6 +3,7 @@ package domain
 import (
 	"embed"
 	"io"
+	"io/fs"
 	"log"
 	"os"
 	"path/filepath"
@@ -14,9 +15,12 @@ import (
 )
 
 type Application struct {
-	EngineName      string
-	Env             *Environment
-	EmbedFS         embed.FS
+	EngineName string
+	Env        *Environment
+	// EmbedFS is where embedded workflows are read from. An embed.FS satisfies
+	// it, and so does UnionFS, which lets an application layer its own
+	// workflows over those of the packages it is built from.
+	EmbedFS         fs.ReadFileFS
 	EmbedFSRootPath string
 }
 
@@ -37,7 +41,7 @@ type Options struct {
 	Args            []string
 	Context         map[string]interface{}
 	Settings        map[string]interface{} `json:"-,omitempty" mapstructure:"-"`
-	EmbedFS         *embed.FS
+	EmbedFS         fs.ReadFileFS          // usually &embed.FS; see UnionFS
 	EmbedFSRootPath string
 }
 
@@ -47,9 +51,9 @@ func NewApplication(env *Environment) Application {
 	if env.Options.EmbedFS == nil {
 		env.Options.EmbedFS = &embed.FS{}
 	}
-	fs := env.Options.EmbedFS
+	workflowsFS := env.Options.EmbedFS
 	if di.Has("workflows_embed_fs") {
-		fs = di.Fetch("workflows_embed_fs").(*embed.FS)
+		workflowsFS = di.Fetch("workflows_embed_fs").(fs.ReadFileFS)
 	}
 	fsRootPath := env.Options.EmbedFSRootPath
 	if di.Has("workflows_embed_fs_root_path") {
@@ -62,7 +66,7 @@ func NewApplication(env *Environment) Application {
 
 	app := Application{
 		Env:             env,
-		EmbedFS:         *fs,
+		EmbedFS:         workflowsFS,
 		EmbedFSRootPath: fsRootPath,
 	}
 

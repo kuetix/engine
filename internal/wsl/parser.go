@@ -377,19 +377,23 @@ func (p *parser) parseWorkflow() (*CSTWorkflow, error) {
 	if err != nil {
 		return nil, err
 	}
-	startTok, err := p.expect(TokStart)
-	if err != nil {
-		return nil, err
+	wf := &CSTWorkflow{Span: Span{Start: typeTok.Pos}, TypeTok: typeTok, NameTok: nameTok, LBrace: lbr}
+	// A container is a set of beans, not a state machine: `start:` is optional.
+	if typeTok.Lexeme != "container" || p.cur.Kind == TokStart {
+		startTok, err := p.expect(TokStart)
+		if err != nil {
+			return nil, err
+		}
+		colon, err := p.expect(TokColon)
+		if err != nil {
+			return nil, err
+		}
+		startName, err := p.expect(TokIdent)
+		if err != nil {
+			return nil, err
+		}
+		wf.StartTok, wf.ColonTok, wf.StartName = startTok, colon, startName
 	}
-	colon, err := p.expect(TokColon)
-	if err != nil {
-		return nil, err
-	}
-	startName, err := p.expect(TokIdent)
-	if err != nil {
-		return nil, err
-	}
-	wf := &CSTWorkflow{Span: Span{Start: typeTok.Pos}, TypeTok: typeTok, NameTok: nameTok, LBrace: lbr, StartTok: startTok, ColonTok: colon, StartName: startName}
 	for p.cur.Kind != TokRBrace {
 		if p.cur.Kind == TokEOF {
 			return nil, errf(p.cur.Pos, "unexpected EOF in workflow, here: ...%s...", p.lx.Peace(20))
@@ -401,6 +405,12 @@ func (p *parser) parseWorkflow() (*CSTWorkflow, error) {
 			st, err = p.parseParallelState()
 		case TokWait:
 			st, err = p.parseWaitState()
+		case TokIdent:
+			if p.cur.Lexeme == "bean" {
+				st, err = p.parseBeanState()
+			} else {
+				st, err = p.parseState()
+			}
 		default:
 			st, err = p.parseState()
 		}
@@ -591,7 +601,12 @@ func (p *parser) parseStateAfterKeyword(stTok Token) (*CSTState, error) {
 		return nil, err
 	}
 	st.LBrace = lbr
+	return p.parseStateBody(st)
+}
 
+// parseStateBody parses everything between a state's '{' and its closing '}'.
+// It is shared by regular states and `bean` states (st.Bean != nil).
+func (p *parser) parseStateBody(st *CSTState) (*CSTState, error) {
 	// Parse optional state attributes before action
 	// Check for 'if <expression>'
 	if p.cur.Kind == TokIf {
@@ -685,6 +700,14 @@ func (p *parser) parseStateAfterKeyword(stTok Token) (*CSTState, error) {
 		}
 		st.Action = act
 	}
+	// bean states may carry a `destroy <qname>(args)` teardown hook
+	if st.Bean != nil && p.cur.Kind == TokIdent && p.cur.Lexeme == "destroy" {
+		d, err := p.parseAction()
+		if err != nil {
+			return nil, err
+		}
+		st.Bean.Destroy = d
+	}
 	// zero or more transitions
 	for p.cur.Kind == TokOn {
 		tr, err := p.parseTransition()
@@ -710,13 +733,82 @@ func (p *parser) parseStateAfterKeyword(stTok Token) (*CSTState, error) {
 	return st, nil
 }
 
+// parseBeanState parses a container bean:
+//
+//	bean Name [singleton|prototype] [lazy] [go] [needs A, B] {
+//	  action mod/class.Method(args) [as Alias]
+//	  destroy mod/class.Method(args)
+//	}
+//
+// `bean`, `needs`, `destroy`, `go`, `singleton`, `prototype` and `lazy` are
+// contextual keywords: they stay plain identifiers everywhere else.
+func (p *parser) parseBeanState() (*CSTState, error) {
+	beanTok := p.cur
+	p.next()
+	nameTok, err := p.expect(TokIdent)
+	if err != nil {
+		return nil, err
+	}
+	st := &CSTState{Span: Span{Start: beanTok.Pos}, NameTok: nameTok, Bean: &CSTBean{}}
+	if err := p.parseBeanModifiers(st.Bean); err != nil {
+		return nil, err
+	}
+	lbr, err := p.expect(TokLBrace)
+	if err != nil {
+		return nil, err
+	}
+	st.LBrace = lbr
+	return p.parseStateBody(st)
+}
+
+// parseBeanModifiers parses the modifiers that follow a bean name, up to (not
+// including) the token that ends the header ('{' in WSL, '=' in SWSL):
+//
+//	singleton | prototype | lazy | go | needs A, B | timeout "30s"
+func (p *parser) parseBeanModifiers(b *CSTBean) error {
+	for p.cur.Kind == TokIdent {
+		switch p.cur.Lexeme {
+		case "singleton", "prototype", "lazy", "go":
+			b.Mods = append(b.Mods, p.cur)
+			p.next()
+		case "needs":
+			p.next()
+			for {
+				dep, err := p.expect(TokIdent)
+				if err != nil {
+					return err
+				}
+				b.Needs = append(b.Needs, dep)
+				if _, ok := p.accept(TokComma); ok {
+					continue
+				}
+				break
+			}
+		case "timeout":
+			p.next()
+			if b.Timeout != nil {
+				return errf(p.cur.Pos, "duplicate 'timeout' modifier, here: ...%s...", p.lx.Peace(20))
+			}
+			d, err := p.expect(TokString)
+			if err != nil {
+				return errf(p.cur.Pos, "expected a duration string after 'timeout', e.g. timeout \"30s\", here: ...%s...", p.lx.Peace(20))
+			}
+			b.Timeout = &d
+		default:
+			return errf(p.cur.Pos, "unknown bean modifier '%s' (expected singleton, prototype, lazy, go, needs or timeout), here: ...%s...", p.cur.Lexeme, p.lx.Peace(20))
+		}
+	}
+	return nil
+}
+
 // subWorkflowKinds lists the ident literals that act as sub-workflow type
 // qualifiers in "action <type> <name>" statements (e.g., "action feature foo").
 // "workflow" is already a dedicated keyword (TokWorkflow) and is handled
 // separately; these are the common-ident equivalents.
 var subWorkflowKinds = map[string]struct{}{
-	"feature":  {},
-	"solution": {},
+	"feature":   {},
+	"solution":  {},
+	"container": {},
 }
 
 func (p *parser) parseAction() (*CSTAction, error) {

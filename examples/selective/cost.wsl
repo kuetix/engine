@@ -1,0 +1,27 @@
+module selective
+
+workflow cost {
+ start: AcquireQuantity
+ state AcquireQuantity {
+  action selective/cost.AcquireQuantity(quantity: $quantity) as quantity_result
+  on success -> AcquireUnitPrice
+  on error -> Failed
+ }
+ state AcquireUnitPrice {
+  action selective/cost.AcquireUnitPrice(unit_price_minor: $unit_price_minor, currency: $currency) as price_result
+  on success -> CalculateTotal
+  on error -> Failed
+ }
+ state CalculateTotal {
+  action selective/cost.CalculateTotal(quantity: $quantity_result.quantity, unit_price_minor: $price_result.unit_price_minor, currency: $price_result.currency) as total_result
+  on success -> RenderAnswer
+  on error -> Failed
+ }
+ state RenderAnswer {
+  action selective/cost.RenderAnswer(total_minor: $total_result.total_minor, currency: $price_result.currency) as answer_result
+  on success -> Complete
+  on error -> Failed
+ }
+ state Complete { end ok }
+ state Failed { end fail }
+}

@@ -1,0 +1,848 @@
+{
+  "store_directory": "/var/folders/dh/f1qk12f9729cmc8yry6_8fgh0000gn/T/kuetix-cost-demo-agot5snz",
+  "invocations": [
+    {
+      "command": [
+        "/tmp/kuetix-selective-demo",
+        "init",
+        "--store",
+        "/var/folders/dh/f1qk12f9729cmc8yry6_8fgh0000gn/T/kuetix-cost-demo-agot5snz",
+        "--json"
+      ],
+      "exit_code": 0,
+      "result": {
+        "revision": {
+          "id": 1,
+          "status": "succeeded",
+          "inputs": {
+            "currency": {
+              "type": "currency",
+              "value": "USD",
+              "version": 1,
+              "source_id": "initial-request"
+            },
+            "quantity": {
+              "type": "integer",
+              "value": 10,
+              "version": 1,
+              "source_id": "initial-request"
+            },
+            "unit_price_minor": {
+              "type": "minor_units",
+              "value": 10000,
+              "version": 1,
+              "source_id": "initial-request"
+            }
+          },
+          "steps": {
+            "AcquireQuantity": {
+              "status": "succeeded",
+              "freshness": "fresh",
+              "result_id": "00000000000000000001",
+              "decision": "execute",
+              "reason": "no successful result exists"
+            },
+            "AcquireUnitPrice": {
+              "status": "succeeded",
+              "freshness": "fresh",
+              "result_id": "00000000000000000002",
+              "decision": "execute",
+              "reason": "no successful result exists"
+            },
+            "CalculateTotal": {
+              "status": "succeeded",
+              "freshness": "fresh",
+              "result_id": "00000000000000000003",
+              "decision": "execute",
+              "reason": "no successful result exists"
+            },
+            "RenderAnswer": {
+              "status": "succeeded",
+              "freshness": "fresh",
+              "result_id": "00000000000000000004",
+              "decision": "execute",
+              "reason": "no successful result exists"
+            }
+          },
+          "output": {
+            "total_minor": 100000,
+            "currency": "USD",
+            "answer": "Total cost: $1,000.00"
+          }
+        },
+        "execution_counts": {
+          "AcquireQuantity": 1,
+          "AcquireUnitPrice": 1,
+          "CalculateTotal": 1,
+          "RenderAnswer": 1
+        },
+        "no_op": false
+      }
+    },
+    {
+      "command": [
+        "/tmp/kuetix-selective-demo",
+        "context",
+        "--store",
+        "/var/folders/dh/f1qk12f9729cmc8yry6_8fgh0000gn/T/kuetix-cost-demo-agot5snz",
+        "--json"
+      ],
+      "exit_code": 0,
+      "result": {
+        "goal": "Calculate the cost of the parts in USD.",
+        "expected_revision": 1,
+        "fields": {
+          "currency": {
+            "type": "currency",
+            "value": "USD",
+            "version": 1,
+            "source_id": "initial-request"
+          },
+          "quantity": {
+            "type": "integer",
+            "value": 10,
+            "version": 1,
+            "source_id": "initial-request"
+          },
+          "unit_price_minor": {
+            "type": "minor_units",
+            "value": 10000,
+            "version": 1,
+            "source_id": "initial-request"
+          }
+        },
+        "allowed_correction_schema": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "expected_revision",
+            "target",
+            "new_value",
+            "source",
+            "reason"
+          ],
+          "properties": {
+            "expected_revision": {
+              "type": "integer"
+            },
+            "target": {
+              "const": "quantity"
+            },
+            "new_value": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "type",
+                "value"
+              ],
+              "properties": {
+                "type": {
+                  "const": "integer"
+                },
+                "value": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9223372036854775807
+                }
+              }
+            },
+            "source": {
+              "type": "object",
+              "required": [
+                "id",
+                "kind",
+                "text"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "kind": {
+                  "enum": [
+                    "fixture",
+                    "input",
+                    "correction"
+                  ]
+                },
+                "text": {
+                  "type": "string"
+                }
+              }
+            },
+            "reason": {
+              "type": "string"
+            }
+          }
+        },
+        "results": {
+          "AcquireQuantity": {
+            "status": "succeeded",
+            "freshness": "fresh",
+            "result_id": "00000000000000000001",
+            "decision": "execute",
+            "reason": "no successful result exists"
+          },
+          "AcquireUnitPrice": {
+            "status": "succeeded",
+            "freshness": "fresh",
+            "result_id": "00000000000000000002",
+            "decision": "execute",
+            "reason": "no successful result exists"
+          },
+          "CalculateTotal": {
+            "status": "succeeded",
+            "freshness": "fresh",
+            "result_id": "00000000000000000003",
+            "decision": "execute",
+            "reason": "no successful result exists"
+          },
+          "RenderAnswer": {
+            "status": "succeeded",
+            "freshness": "fresh",
+            "result_id": "00000000000000000004",
+            "decision": "execute",
+            "reason": "no successful result exists"
+          }
+        },
+        "sources": [
+          {
+            "id": "initial-request",
+            "kind": "fixture",
+            "text": "Calculate the cost of 10 parts at $100 each."
+          }
+        ],
+        "result_outputs": {
+          "AcquireQuantity": {
+            "quantity": 10
+          },
+          "AcquireUnitPrice": {
+            "currency": "USD",
+            "unit_price_minor": 10000
+          },
+          "CalculateTotal": {
+            "currency": "USD",
+            "total_minor": 100000
+          },
+          "RenderAnswer": {
+            "answer": "Total cost: $1,000.00"
+          }
+        }
+      }
+    },
+    {
+      "command": [
+        "/tmp/kuetix-selective-demo",
+        "patch",
+        "--store",
+        "/var/folders/dh/f1qk12f9729cmc8yry6_8fgh0000gn/T/kuetix-cost-demo-agot5snz",
+        "--fixture",
+        "quantity-12",
+        "--expected-revision",
+        "1",
+        "--json"
+      ],
+      "exit_code": 0,
+      "result": {
+        "revision": {
+          "id": 2,
+          "status": "succeeded",
+          "inputs": {
+            "currency": {
+              "type": "currency",
+              "value": "USD",
+              "version": 1,
+              "source_id": "initial-request"
+            },
+            "quantity": {
+              "type": "integer",
+              "value": 12,
+              "version": 2,
+              "source_id": "quantity-correction-12"
+            },
+            "unit_price_minor": {
+              "type": "minor_units",
+              "value": 10000,
+              "version": 1,
+              "source_id": "initial-request"
+            }
+          },
+          "steps": {
+            "AcquireQuantity": {
+              "status": "succeeded",
+              "freshness": "fresh",
+              "result_id": "00000000000000000005",
+              "decision": "execute",
+              "reason": "input quantity changed"
+            },
+            "AcquireUnitPrice": {
+              "status": "succeeded",
+              "freshness": "fresh",
+              "result_id": "00000000000000000002",
+              "decision": "reuse",
+              "reason": "canonical inputs, individual input revisions, action version, and dependency result versions match"
+            },
+            "CalculateTotal": {
+              "status": "succeeded",
+              "freshness": "fresh",
+              "result_id": "00000000000000000006",
+              "decision": "execute",
+              "reason": "dependency AcquireQuantity invalidated"
+            },
+            "RenderAnswer": {
+              "status": "succeeded",
+              "freshness": "fresh",
+              "result_id": "00000000000000000007",
+              "decision": "execute",
+              "reason": "dependency CalculateTotal invalidated"
+            }
+          },
+          "proposal": {
+            "expected_revision": 1,
+            "target": "quantity",
+            "new_value": {
+              "type": "integer",
+              "value": 12
+            },
+            "source": {
+              "id": "quantity-correction-12",
+              "kind": "fixture",
+              "text": "There were 12 parts."
+            },
+            "reason": "The correction changes only the number of parts."
+          },
+          "output": {
+            "total_minor": 120000,
+            "currency": "USD",
+            "answer": "Total cost: $1,200.00"
+          }
+        },
+        "execution_counts": {
+          "AcquireQuantity": 2,
+          "AcquireUnitPrice": 1,
+          "CalculateTotal": 2,
+          "RenderAnswer": 2
+        },
+        "no_op": false
+      }
+    },
+    {
+      "command": [
+        "/tmp/kuetix-selective-demo",
+        "patch",
+        "--store",
+        "/var/folders/dh/f1qk12f9729cmc8yry6_8fgh0000gn/T/kuetix-cost-demo-agot5snz",
+        "--fixture",
+        "quantity-12",
+        "--expected-revision",
+        "2",
+        "--json"
+      ],
+      "exit_code": 0,
+      "result": {
+        "revision": {
+          "id": 2,
+          "status": "succeeded",
+          "inputs": {
+            "currency": {
+              "type": "currency",
+              "value": "USD",
+              "version": 1,
+              "source_id": "initial-request"
+            },
+            "quantity": {
+              "type": "integer",
+              "value": 12,
+              "version": 2,
+              "source_id": "quantity-correction-12"
+            },
+            "unit_price_minor": {
+              "type": "minor_units",
+              "value": 10000,
+              "version": 1,
+              "source_id": "initial-request"
+            }
+          },
+          "steps": {
+            "AcquireQuantity": {
+              "status": "succeeded",
+              "freshness": "fresh",
+              "result_id": "00000000000000000005",
+              "decision": "execute",
+              "reason": "input quantity changed"
+            },
+            "AcquireUnitPrice": {
+              "status": "succeeded",
+              "freshness": "fresh",
+              "result_id": "00000000000000000002",
+              "decision": "reuse",
+              "reason": "canonical inputs, individual input revisions, action version, and dependency result versions match"
+            },
+            "CalculateTotal": {
+              "status": "succeeded",
+              "freshness": "fresh",
+              "result_id": "00000000000000000006",
+              "decision": "execute",
+              "reason": "dependency AcquireQuantity invalidated"
+            },
+            "RenderAnswer": {
+              "status": "succeeded",
+              "freshness": "fresh",
+              "result_id": "00000000000000000007",
+              "decision": "execute",
+              "reason": "dependency CalculateTotal invalidated"
+            }
+          },
+          "proposal": {
+            "expected_revision": 1,
+            "target": "quantity",
+            "new_value": {
+              "type": "integer",
+              "value": 12
+            },
+            "source": {
+              "id": "quantity-correction-12",
+              "kind": "fixture",
+              "text": "There were 12 parts."
+            },
+            "reason": "The correction changes only the number of parts."
+          },
+          "output": {
+            "total_minor": 120000,
+            "currency": "USD",
+            "answer": "Total cost: $1,200.00"
+          }
+        },
+        "execution_counts": {
+          "AcquireQuantity": 2,
+          "AcquireUnitPrice": 1,
+          "CalculateTotal": 2,
+          "RenderAnswer": 2
+        },
+        "no_op": true
+      }
+    },
+    {
+      "command": [
+        "/tmp/kuetix-selective-demo",
+        "inspect",
+        "--store",
+        "/var/folders/dh/f1qk12f9729cmc8yry6_8fgh0000gn/T/kuetix-cost-demo-agot5snz",
+        "--json"
+      ],
+      "exit_code": 0,
+      "result": {
+        "revision": {
+          "id": 2,
+          "status": "succeeded",
+          "inputs": {
+            "currency": {
+              "type": "currency",
+              "value": "USD",
+              "version": 1,
+              "source_id": "initial-request"
+            },
+            "quantity": {
+              "type": "integer",
+              "value": 12,
+              "version": 2,
+              "source_id": "quantity-correction-12"
+            },
+            "unit_price_minor": {
+              "type": "minor_units",
+              "value": 10000,
+              "version": 1,
+              "source_id": "initial-request"
+            }
+          },
+          "steps": {
+            "AcquireQuantity": {
+              "status": "succeeded",
+              "freshness": "fresh",
+              "result_id": "00000000000000000005",
+              "decision": "execute",
+              "reason": "input quantity changed"
+            },
+            "AcquireUnitPrice": {
+              "status": "succeeded",
+              "freshness": "fresh",
+              "result_id": "00000000000000000002",
+              "decision": "reuse",
+              "reason": "canonical inputs, individual input revisions, action version, and dependency result versions match"
+            },
+            "CalculateTotal": {
+              "status": "succeeded",
+              "freshness": "fresh",
+              "result_id": "00000000000000000006",
+              "decision": "execute",
+              "reason": "dependency AcquireQuantity invalidated"
+            },
+            "RenderAnswer": {
+              "status": "succeeded",
+              "freshness": "fresh",
+              "result_id": "00000000000000000007",
+              "decision": "execute",
+              "reason": "dependency CalculateTotal invalidated"
+            }
+          },
+          "proposal": {
+            "expected_revision": 1,
+            "target": "quantity",
+            "new_value": {
+              "type": "integer",
+              "value": 12
+            },
+            "source": {
+              "id": "quantity-correction-12",
+              "kind": "fixture",
+              "text": "There were 12 parts."
+            },
+            "reason": "The correction changes only the number of parts."
+          },
+          "output": {
+            "total_minor": 120000,
+            "currency": "USD",
+            "answer": "Total cost: $1,200.00"
+          }
+        },
+        "execution_counts": {
+          "AcquireQuantity": 2,
+          "AcquireUnitPrice": 1,
+          "CalculateTotal": 2,
+          "RenderAnswer": 2
+        },
+        "no_op": false
+      }
+    },
+    {
+      "command": [
+        "/tmp/kuetix-selective-demo",
+        "resume",
+        "--store",
+        "/var/folders/dh/f1qk12f9729cmc8yry6_8fgh0000gn/T/kuetix-cost-demo-agot5snz",
+        "--json"
+      ],
+      "exit_code": 0,
+      "result": {
+        "revision": {
+          "id": 2,
+          "status": "succeeded",
+          "inputs": {
+            "currency": {
+              "type": "currency",
+              "value": "USD",
+              "version": 1,
+              "source_id": "initial-request"
+            },
+            "quantity": {
+              "type": "integer",
+              "value": 12,
+              "version": 2,
+              "source_id": "quantity-correction-12"
+            },
+            "unit_price_minor": {
+              "type": "minor_units",
+              "value": 10000,
+              "version": 1,
+              "source_id": "initial-request"
+            }
+          },
+          "steps": {
+            "AcquireQuantity": {
+              "status": "succeeded",
+              "freshness": "fresh",
+              "result_id": "00000000000000000005",
+              "decision": "execute",
+              "reason": "input quantity changed"
+            },
+            "AcquireUnitPrice": {
+              "status": "succeeded",
+              "freshness": "fresh",
+              "result_id": "00000000000000000002",
+              "decision": "reuse",
+              "reason": "canonical inputs, individual input revisions, action version, and dependency result versions match"
+            },
+            "CalculateTotal": {
+              "status": "succeeded",
+              "freshness": "fresh",
+              "result_id": "00000000000000000006",
+              "decision": "execute",
+              "reason": "dependency AcquireQuantity invalidated"
+            },
+            "RenderAnswer": {
+              "status": "succeeded",
+              "freshness": "fresh",
+              "result_id": "00000000000000000007",
+              "decision": "execute",
+              "reason": "dependency CalculateTotal invalidated"
+            }
+          },
+          "proposal": {
+            "expected_revision": 1,
+            "target": "quantity",
+            "new_value": {
+              "type": "integer",
+              "value": 12
+            },
+            "source": {
+              "id": "quantity-correction-12",
+              "kind": "fixture",
+              "text": "There were 12 parts."
+            },
+            "reason": "The correction changes only the number of parts."
+          },
+          "output": {
+            "total_minor": 120000,
+            "currency": "USD",
+            "answer": "Total cost: $1,200.00"
+          }
+        },
+        "execution_counts": {
+          "AcquireQuantity": 2,
+          "AcquireUnitPrice": 1,
+          "CalculateTotal": 2,
+          "RenderAnswer": 2
+        },
+        "no_op": true
+      }
+    },
+    {
+      "command": [
+        "/tmp/kuetix-selective-demo",
+        "history",
+        "--store",
+        "/var/folders/dh/f1qk12f9729cmc8yry6_8fgh0000gn/T/kuetix-cost-demo-agot5snz",
+        "--json"
+      ],
+      "exit_code": 0,
+      "result": [
+        {
+          "id": 1,
+          "status": "succeeded",
+          "inputs": {
+            "currency": {
+              "type": "currency",
+              "value": "USD",
+              "version": 1,
+              "source_id": "initial-request"
+            },
+            "quantity": {
+              "type": "integer",
+              "value": 10,
+              "version": 1,
+              "source_id": "initial-request"
+            },
+            "unit_price_minor": {
+              "type": "minor_units",
+              "value": 10000,
+              "version": 1,
+              "source_id": "initial-request"
+            }
+          },
+          "steps": {
+            "AcquireQuantity": {
+              "status": "succeeded",
+              "freshness": "fresh",
+              "result_id": "00000000000000000001",
+              "decision": "execute",
+              "reason": "no successful result exists"
+            },
+            "AcquireUnitPrice": {
+              "status": "succeeded",
+              "freshness": "fresh",
+              "result_id": "00000000000000000002",
+              "decision": "execute",
+              "reason": "no successful result exists"
+            },
+            "CalculateTotal": {
+              "status": "succeeded",
+              "freshness": "fresh",
+              "result_id": "00000000000000000003",
+              "decision": "execute",
+              "reason": "no successful result exists"
+            },
+            "RenderAnswer": {
+              "status": "succeeded",
+              "freshness": "fresh",
+              "result_id": "00000000000000000004",
+              "decision": "execute",
+              "reason": "no successful result exists"
+            }
+          },
+          "output": {
+            "total_minor": 100000,
+            "currency": "USD",
+            "answer": "Total cost: $1,000.00"
+          }
+        },
+        {
+          "id": 2,
+          "status": "succeeded",
+          "inputs": {
+            "currency": {
+              "type": "currency",
+              "value": "USD",
+              "version": 1,
+              "source_id": "initial-request"
+            },
+            "quantity": {
+              "type": "integer",
+              "value": 12,
+              "version": 2,
+              "source_id": "quantity-correction-12"
+            },
+            "unit_price_minor": {
+              "type": "minor_units",
+              "value": 10000,
+              "version": 1,
+              "source_id": "initial-request"
+            }
+          },
+          "steps": {
+            "AcquireQuantity": {
+              "status": "succeeded",
+              "freshness": "fresh",
+              "result_id": "00000000000000000005",
+              "decision": "execute",
+              "reason": "input quantity changed"
+            },
+            "AcquireUnitPrice": {
+              "status": "succeeded",
+              "freshness": "fresh",
+              "result_id": "00000000000000000002",
+              "decision": "reuse",
+              "reason": "canonical inputs, individual input revisions, action version, and dependency result versions match"
+            },
+            "CalculateTotal": {
+              "status": "succeeded",
+              "freshness": "fresh",
+              "result_id": "00000000000000000006",
+              "decision": "execute",
+              "reason": "dependency AcquireQuantity invalidated"
+            },
+            "RenderAnswer": {
+              "status": "succeeded",
+              "freshness": "fresh",
+              "result_id": "00000000000000000007",
+              "decision": "execute",
+              "reason": "dependency CalculateTotal invalidated"
+            }
+          },
+          "proposal": {
+            "expected_revision": 1,
+            "target": "quantity",
+            "new_value": {
+              "type": "integer",
+              "value": 12
+            },
+            "source": {
+              "id": "quantity-correction-12",
+              "kind": "fixture",
+              "text": "There were 12 parts."
+            },
+            "reason": "The correction changes only the number of parts."
+          },
+          "output": {
+            "total_minor": 120000,
+            "currency": "USD",
+            "answer": "Total cost: $1,200.00"
+          }
+        }
+      ]
+    },
+    {
+      "command": [
+        "/tmp/kuetix-selective-demo",
+        "patch",
+        "--store",
+        "/var/folders/dh/f1qk12f9729cmc8yry6_8fgh0000gn/T/kuetix-cost-demo-agot5snz",
+        "--proposal",
+        "examples/selective/fixtures/price-125.json",
+        "--json"
+      ],
+      "exit_code": 0,
+      "result": {
+        "revision": {
+          "id": 3,
+          "status": "succeeded",
+          "inputs": {
+            "currency": {
+              "type": "currency",
+              "value": "USD",
+              "version": 1,
+              "source_id": "initial-request"
+            },
+            "quantity": {
+              "type": "integer",
+              "value": 12,
+              "version": 2,
+              "source_id": "quantity-correction-12"
+            },
+            "unit_price_minor": {
+              "type": "minor_units",
+              "value": 12500,
+              "version": 2,
+              "source_id": "price-correction-125"
+            }
+          },
+          "steps": {
+            "AcquireQuantity": {
+              "status": "succeeded",
+              "freshness": "fresh",
+              "result_id": "00000000000000000005",
+              "decision": "reuse",
+              "reason": "canonical inputs, individual input revisions, action version, and dependency result versions match"
+            },
+            "AcquireUnitPrice": {
+              "status": "succeeded",
+              "freshness": "fresh",
+              "result_id": "00000000000000000008",
+              "decision": "execute",
+              "reason": "input unit_price_minor changed"
+            },
+            "CalculateTotal": {
+              "status": "succeeded",
+              "freshness": "fresh",
+              "result_id": "00000000000000000009",
+              "decision": "execute",
+              "reason": "dependency AcquireUnitPrice invalidated"
+            },
+            "RenderAnswer": {
+              "status": "succeeded",
+              "freshness": "fresh",
+              "result_id": "00000000000000000010",
+              "decision": "execute",
+              "reason": "dependency CalculateTotal invalidated"
+            }
+          },
+          "proposal": {
+            "expected_revision": 2,
+            "target": "unit_price_minor",
+            "new_value": {
+              "type": "minor_units",
+              "value": 12500
+            },
+            "source": {
+              "id": "price-correction-125",
+              "kind": "fixture",
+              "text": "The unit price is $125.00."
+            },
+            "reason": "The correction changes only the unit price."
+          },
+          "output": {
+            "total_minor": 150000,
+            "currency": "USD",
+            "answer": "Total cost: $1,500.00"
+          }
+        },
+        "execution_counts": {
+          "AcquireQuantity": 2,
+          "AcquireUnitPrice": 2,
+          "CalculateTotal": 3,
+          "RenderAnswer": 3
+        },
+        "no_op": false
+      }
+    }
+  ]
+}

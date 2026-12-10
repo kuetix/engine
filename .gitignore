@@ -53,3 +53,6 @@ modules/meta.go
 modules.json
 *.backup
 .DS_Store
+
+# The selective example ships its generated action catalog for offline builds.
+!/examples/selective/modules/modules.json

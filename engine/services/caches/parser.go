@@ -539,7 +539,11 @@ func init() {
 	for _, service := range diNames {
 		serviceCamel := helpers.ToCamelCase(helpers.SanitizeServiceName(service))
 		transitions := di[service]
-		helpers.Fprintf(diFile, "\tdi.DependencyInjection[%q] = func(name string) {\n", service)
+		// Chain onto any registration another module already made for this
+		// namespace, instead of replacing it: several modules may contribute
+		// transitions to the same namespace (e.g. "auth").
+		helpers.Fprintf(diFile, "\t{\n\t\tprev := di.DependencyInjection[%q]\n", service)
+		helpers.Fprintf(diFile, "\t\tdi.DependencyInjection[%q] = func(name string) {\n\t\t\tif prev != nil {\n\t\t\t\tprev(name)\n\t\t\t}\n", service)
 		trNames := make([]string, 0, len(transitions))
 		for name := range transitions {
 			trNames = append(trNames, name)
@@ -555,7 +559,7 @@ func init() {
 				helpers.Fprintf(diFile, "\t\tdi.ToResolve(defines.TransitionPrefix+%q+%q+%q, func() interface{} { return workflow.ServiceTransitionMapping{ ServiceName: name, Name: %q, Impl: transitions%s.%s() }})\n", service, "/", transition, transition, serviceCamel, fnName)
 			}
 		}
-		helpers.Fprintln(diFile, "\t}")
+		helpers.Fprintln(diFile, "\t\t}\n\t}")
 	}
 
 	helpers.Fprintln(diFile, "}")

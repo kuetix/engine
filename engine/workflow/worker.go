@@ -140,11 +140,35 @@ func (baseWorker *workflowWorker) PrepareContext(w EngineInterface, flow *domain
 }
 
 func (baseWorker *workflowWorker) ProcessState(w EngineInterface, flow *domain.Flow) (bool, string) {
+	// Explicit WSL end nodes are control nodes, not reflective action names.
+	// Action-bearing final states (JSON workflows, or WSL `action ... end ok`)
+	// still execute below.
+	if flow.CurrentTransition != nil && flow.CurrentTransition.Node != nil && flow.CurrentTransition.Node.Terminal && flow.CurrentTransition.Node.Action == nil {
+		if flow.CurrentTransition.Node.TerminalKind == "fail" {
+			if baseWorker.GetWorkerResponse().Error == nil {
+				baseWorker.SetError(issues.NewIssue("WSL reached terminal failure", nil))
+			}
+			return false, ""
+		}
+		return true, ""
+	}
 	comments := strings.Split(flow.CurrentState.State, "#")
 	command := strings.SplitN(comments[0], ":", 2)
+	// WSL text spells a sub-workflow call "<kind> <name>" (action container infra);
+	// JSON flows spell it "<kind>:<name>".
+	if len(command) == 1 {
+		if kind, rest, ok := strings.Cut(comments[0], " "); ok {
+			switch kind {
+			case "workflow", "feature", "solution", "container":
+				command = []string{kind, strings.TrimSpace(rest)}
+			}
+		}
+	}
 	context := baseWorker.WorkflowContext.Context()
 	if parentFlow, ok := (*context)["Parent"]; ok {
-		flow.Parent = parentFlow.(*domain.Flow)
+		if pf, isFlow := parentFlow.(*domain.Flow); isFlow && pf != flow {
+			flow.Parent = pf
+		}
 		delete(*context, "Parent")
 	}
 	workerSessionContext := WorkerSessionContext{
@@ -291,7 +315,7 @@ func (baseWorker *workflowWorker) ProcessState(w EngineInterface, flow *domain.F
 	}
 
 	if len(command) > 0 {
-		if command[0] == "workflow" || command[0] == "feature" || command[0] == "solution" {
+		if command[0] == "workflow" || command[0] == "feature" || command[0] == "solution" || command[0] == "container" {
 			flowType := command[0] // Get the flow type (workflow, feature, or solution)
 			workerSessionContext.StartStep()
 
@@ -318,7 +342,12 @@ func (baseWorker *workflowWorker) ProcessState(w EngineInterface, flow *domain.F
 				logger.Debug(fmt.Sprintf("%s Found, config: %s", flowType, name))
 			}
 
-			(*context)["Parent"] = flow
+			// A container run has no child flow to adopt the marker: left in the
+			// context it would be taken by this very flow's next step, making the
+			// flow its own parent.
+			if flowType != "container" {
+				(*context)["Parent"] = flow
+			}
 
 			// Use the appropriate runner based on the flow type
 			responses, runErr := ExecuteWithRunnerAndSharedContext(&workerSessionContext, flowType, name)
@@ -337,7 +366,16 @@ func (baseWorker *workflowWorker) ProcessState(w EngineInterface, flow *domain.F
 				}
 			}
 
-			return true, ""
+			// name the success target, as the action path does: without it the
+			// next state is picked from the transition table, and a step with
+			// both success and fail edges may take the wrong one
+			next := ""
+			if flow.CurrentTransition != nil {
+				next = flow.CurrentTransition.True
+			}
+			workerSessionContext.SetValue("workflow.Last.Success", true)
+			workerSessionContext.SetValue("workflow.Last.nextStateNameOrError", next)
+			return true, next
 		}
 	}
 	callPath := comments[0]

@@ -14,6 +14,65 @@ Kuetix Engine is the core runtime and modular workflow engine that powers Kuetix
 - **Nested const blocks** — objects and arrays in `const` blocks with automatic type conversion
 - **On Success When** — conditional transitions based on step result expressions
 
+## Persisted selective-recalculation example
+
+`cmd/selective-demo` executes the real workflow in [examples/selective/cost.wsl](examples/selective/cost.wsl), using generated Kuetix transition metadata and the existing synchronous runtime. It needs no LLM, network service, or database server. Use Go 1.26.1 or newer, as declared in `go.mod`.
+
+Run these commands from the engine repository root. Every invocation below is a new process using the same local store:
+
+```sh
+go build -buildvcs=false -o /tmp/kuetix-selective-demo ./cmd/selective-demo
+store_dir=$(mktemp -d /tmp/kuetix-cost.XXXXXX)
+
+/tmp/kuetix-selective-demo init --store "$store_dir"
+/tmp/kuetix-selective-demo inspect --store "$store_dir" --json
+/tmp/kuetix-selective-demo context --store "$store_dir" --json
+/tmp/kuetix-selective-demo patch --store "$store_dir" --fixture quantity-12 --expected-revision 1
+/tmp/kuetix-selective-demo history --store "$store_dir"
+/tmp/kuetix-selective-demo resume --store "$store_dir" --json
+```
+
+Expected answers are exactly `Total cost: $1,000.00` at revision 1 and `Total cost: $1,200.00` at revision 2. After the correction, actual action invocation counts are:
+
+| Step | Count | Revision 2 decision |
+| --- | ---: | --- |
+| AcquireQuantity | 2 | execute |
+| AcquireUnitPrice | 1 | reuse |
+| CalculateTotal | 2 | execute |
+| RenderAnswer | 2 | execute |
+
+Repeat `patch --store "$store_dir" --fixture quantity-12 --expected-revision 2 --json` to verify a no-op: neither the revision nor the counts change. A stale expected revision fails with a nonzero exit code and leaves persisted state unchanged. `--json` is available on every operation; the default view is human-readable.
+
+A structured correction can also be supplied from a file:
+
+```sh
+/tmp/kuetix-selective-demo patch --store "$store_dir" --proposal examples/selective/fixtures/price-125.json --json
+```
+
+This example expects revision 2, updates the unit price to 12,500 USD cents, reuses quantity, and publishes `Total cost: $1,500.00`. Only `quantity` (`integer`), `unit_price_minor` (`minor_units`), and `currency` (`currency`, fixed to `USD`) are declared. Numeric values must be nonnegative int64 JSON integers, and the total must fit int64. Zero is accepted. Fractions, nulls, wrong types, unknown proposal fields, and overflow fail before a revision is accepted. A proposal's own base revision cannot be overwritten by a conflicting CLI flag.
+
+State lives in `$store_dir/state.json`, with the canonical WSL definition copied to `$store_dir/definition.wsl`. Snapshots use same-directory temporary files, file synchronization, atomic rename, and directory synchronization. Successful historical revisions/results are immutable. An accepted correction records input revisions and invalidation atomically; a new answer is published only after every dependency succeeds. Failed or interrupted work has no current successful answer; `resume` retries incomplete pure work while restoring persisted successful results.
+
+This is **single-writer mode**: operations serialize within a process, and a second store instance for the same absolute path is rejected there. Run only one process against a store at a time. After a persistence I/O error, close and reopen the store before further operations; the in-memory handle fails closed. There is no multiprocess/distributed locking guarantee. The wrapper accepts only this static, pure, acyclic scenario and rejects loops, parallel states, dynamic dependencies, retries, and unregistered/effectful actions. Purity is a trusted registry declaration, not a proof about arbitrary code. Workflow definitions are pinned; definition migration is outside this prototype.
+
+`FixtureAdapter` recognizes exactly `There were 12 parts.` and proposes a typed correction without a store reference. It is not general natural-language understanding. `context` includes the goal, base revision, allowed quantity-correction schema, relevant inputs/results/freshness, resolvable original/correction sources, and prior diagnostics. Unrelated messages are excluded; this bounded context is specific to the agreed scenario and does not replace a model's KV cache.
+
+Regenerate action metadata with the engine's existing generator after editing example transitions:
+
+```sh
+go generate ./examples/selective
+```
+
+The example ships generated `meta.go`, `di.go`, and `modules.json` so a clean checkout builds offline with the vendored dependencies. No new WSL cache/resume keywords or transition ABI are introduced. The only dispatch extension is the opt-in Go `StepInterceptor`. An explicit WSL terminal-node handling fix is covered by ordinary-action regression tests.
+
+```sh
+go test ./examples/selective ./cmd/selective-demo ./engine/workflow
+go test -race -count=1 ./...
+make ci
+```
+
+The CLI integration suite deliberately kills a process after a running action is journaled, then inspects and resumes the same store in fresh processes. `KUETIX_DEMO_CRASH_AFTER_START=CalculateTotal` exposes that test-only fault-injection point; ordinary demo use does not set it. See the [integration design](docs/SELECTIVE_RECALCULATION_DESIGN.md) and [verification record](docs/SELECTIVE_RECALCULATION_VALIDATION.md).
+
 ## Getting Started
 
 ### Prerequisites

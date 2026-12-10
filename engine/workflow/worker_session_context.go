@@ -20,6 +20,10 @@ type WorkerSessionContext struct {
 	WorkflowContext WorkerContext
 	ServerContext   baseContext.Context
 	Parser          *Parser
+
+	// beanMisses are the `$bean.X` reads of the current step that no booted
+	// container answers (and that had no `??` default). See checkBeanReads.
+	beanMisses []string
 }
 
 //goland:noinspection GoUnusedExportedFunction
@@ -202,6 +206,9 @@ func (p *WorkerSessionContext) LookupProperty(key string) interface{} {
 }
 
 func (p *WorkerSessionContext) Property(key string) interface{} {
+	if v, ok := p.containerBean(key); ok {
+		return v
+	}
 	if strings.Contains(key, ".") {
 		parts := strings.Split(key, ".")
 		rootKey := parts[0]
@@ -464,7 +471,14 @@ func (p *WorkerSessionContext) ParseProperty(prop string) (key string, value int
 }
 
 func (p *WorkerSessionContext) GetProperty(prop string) (key string, value interface{}, err error) {
-	return p.Parser.GetProperty(prop, p.GetPropertyFromContext)
+	// The parser asks for each side of `a ?? b` separately, so a bean read that
+	// came back empty only counts as missing if the whole expression did.
+	before := len(p.beanMisses)
+	key, value, err = p.Parser.GetProperty(prop, p.GetPropertyFromContext)
+	if value != nil && len(p.beanMisses) > before {
+		p.beanMisses = p.beanMisses[:before]
+	}
+	return key, value, err
 }
 
 func (p *WorkerSessionContext) GetPropertyFromContext(prop string) (key string, value interface{}, err error) {
@@ -488,6 +502,9 @@ func (p *WorkerSessionContext) GetPropertyFromContext(prop string) (key string, 
 	logger.Debugf("GetProperty: key: %s, property: %v", key, property)
 	value = p.Property(key)
 	logger.Debugf("GetProperty: initial value: %v", value)
+	if value == nil && defaultValue == "" && strings.HasPrefix(key, "bean.") {
+		p.noteBeanRead(key)
+	}
 	if len(property) < 2 || value == nil {
 		if defaultValue != "" {
 			property = strings.Split(defaultValue, "|")

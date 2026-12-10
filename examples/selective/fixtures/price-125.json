@@ -1,0 +1,7 @@
+{
+  "expected_revision": 2,
+  "target": "unit_price_minor",
+  "new_value": {"type": "minor_units", "value": 12500},
+  "source": {"id": "price-correction-125", "kind": "fixture", "text": "The unit price is $125.00."},
+  "reason": "The correction changes only the unit price."
+}

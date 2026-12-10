@@ -2,10 +2,10 @@ package workflow
 
 import (
 	"context"
-	"embed"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -105,6 +105,10 @@ type Engine struct {
 	WorkflowsPaths  map[string]string
 	Application     domain.Application
 	WorkflowConfig  domain.WorkflowConfigItem
+	// Containers holds the schemas of `container` flows loaded for this run.
+	// A container is a set of beans, not a state machine, so it is booted by
+	// the container runtime instead of being stepped as a Flow.
+	Containers map[string]map[string]interface{}
 }
 
 type FilePathResult struct {
@@ -158,9 +162,21 @@ func (w *Engine) LoadWorkflowByPath(workflowName string) error {
 	if err != nil {
 		return err
 	}
+	return w.loadSchemas(workflowName, schemas)
+}
+
+// loadSchemas turns loaded schemas into flows (or, for `container` schemas,
+// into container definitions) and corrects them.
+func (w *Engine) loadSchemas(workflowName string, schemas map[string]interface{}) error {
+	var err error
 	w.Flows = make(map[string]*domain.Flow)
+	w.Containers = make(map[string]map[string]interface{})
 	for name, schema := range schemas {
 		flowType := w.extractFlowType(schema)
+		if flowType == wsl.ContainerType {
+			w.Containers[name] = schema.(map[string]interface{})
+			continue
+		}
 		w.Flows[name] = &domain.Flow{Name: name, Type: flowType, ConfigName: workflowName, Properties: &domain.FlowOptions{}}
 		err = w.Flows[name].FromMap(schema.(map[string]interface{}))
 		if err != nil {
@@ -956,24 +972,142 @@ func (w *Engine) Done() *WorkerResponse {
 func (w *Engine) Process(c context.Context, workflowName string, worker Worker) (responses map[string]*WorkerResponse) {
 	responses = map[string]*WorkerResponse{}
 	if w.LoadWorkflow(c, workflowName, worker) {
-		for name, schema := range w.Flows {
-			w.Flow = schema
-			if w.Start() {
-				w.Run()
-				response := w.Done()
-				responses[name] = &WorkerResponse{
-					Error:      response.Error,
-					StatusCode: response.StatusCode,
-					Response:   response.Response,
-				}
-			}
-		}
+		w.runLoaded(responses)
 	} else {
 		response := w.Worker.GetWorkerResponse()
 		responses[workflowName] = response
 	}
 
 	return responses
+}
+
+// ProcessSchemas runs already-built schemas (no file lookup) with the given
+// worker. The container runtime uses it to run each bean's factory as its own
+// tiny workflow, so a bean gets the full step semantics (argument resolution,
+// `let`, `retry`, ...) without a second execution path.
+func (w *Engine) ProcessSchemas(c context.Context, workflowName string, schemas map[string]interface{}, worker Worker) (responses map[string]*WorkerResponse) {
+	responses = map[string]*WorkerResponse{}
+	w.Flow = &domain.Flow{}
+	w.WorkflowName = workflowName
+	w.AppContext = c
+	w.Worker = worker
+	if err := w.loadSchemas(workflowName, schemas); err != nil {
+		w.Worker.SetError(issues.NewIssue(fmt.Sprintf("In %s: %s: Can't load schema, with message: %s", w.Name, w.WorkflowName, err.Error()), err), http.StatusInternalServerError)
+		responses[workflowName] = w.Worker.GetWorkerResponse()
+		return responses
+	}
+	w.runLoaded(responses)
+	return responses
+}
+
+// runLoaded runs the loaded flows and containers.
+//
+//   - containers only: each is booted as a top-level run (serves until a signal
+//     when it has `go` beans);
+//   - flows only: each flow runs;
+//   - both (one file declaring a container and workflows): the containers boot
+//     first, every flow runs with their beans available as `$bean.X`, and the
+//     containers shut down when the flows are done. A `go` bean therefore lives
+//     as long as the flows run.
+func (w *Engine) runLoaded(responses map[string]*WorkerResponse) {
+	if len(w.Containers) > 0 && len(w.Flows) > 0 {
+		w.runFlowsWithContainers(responses)
+		return
+	}
+	w.runFlows(responses, nil)
+	for _, name := range sortedKeys(w.Containers) {
+		responses[name] = w.runContainer(name, w.Containers[name])
+	}
+}
+
+// runFlows runs every loaded flow; with live containers their beans are put on
+// each flow's context.
+func (w *Engine) runFlows(responses map[string]*WorkerResponse, live []*Container) {
+	for _, name := range sortedKeys(w.Flows) {
+		w.Flow = w.Flows[name]
+		if w.Start() {
+			if len(live) > 0 {
+				wc := w.Worker.GetWorkflowContext()
+				beans := map[string]interface{}{}
+				for _, c := range live {
+					for k, v := range c.Beans() {
+						beans[k] = v
+					}
+					addSessionContainer(wc, c)
+				}
+				wc.SetValue("bean", beans)
+			}
+			wc := w.Worker.GetWorkflowContext()
+			before, _ := wc.Value(containersKey).([]*Container)
+			w.Run()
+			response := w.Done()
+			// containers this flow booted itself (`action container <name>`) end
+			// with it; those that were already live (booted by a caller) do not
+			closeBootedSince(wc, before, live)
+			responses[name] = &WorkerResponse{
+				Error:      response.Error,
+				StatusCode: response.StatusCode,
+				Response:   response.Response,
+			}
+		}
+	}
+}
+
+// runFlowsWithContainers is runLoaded for a file with both kinds of flow.
+func (w *Engine) runFlowsWithContainers(responses map[string]*WorkerResponse) {
+	var baseCtx map[string]interface{}
+	if w.Worker != nil {
+		if ctxp := w.Worker.GetWorkflowContext().Context(); ctxp != nil {
+			baseCtx = *ctxp
+		}
+	}
+	parent := w.AppContext
+	if parent == nil {
+		parent = context.Background()
+	}
+
+	// The workflow's result is the answer of the run, so a container shows up in
+	// the responses only when it fails (to boot or to shut down).
+	var live []*Container
+	closeAll := func() {
+		for i := len(live) - 1; i >= 0; i-- {
+			if err := live[i].Close(); err != nil {
+				resp := &WorkerResponse{StatusCode: 500}
+				resp.RiseAnIssueFromError(err, map[string]interface{}{"container": live[i].name})
+				responses[live[i].name] = resp
+			}
+		}
+	}
+	for _, name := range sortedKeys(w.Containers) {
+		schema := w.Containers[name]
+		g, _ := schema["graph"].(*wsl.Graph)
+		constants, _ := schema["constants"].(map[string]interface{})
+		c, err := NewContainer(parent, name, g, constants, ContainerOptions{Config: w.WorkflowConfig, App: w.Application, Context: baseCtx})
+		if err == nil {
+			registerContainer(c)
+			if err = c.Boot(); err == nil {
+				live = append(live, c)
+				continue
+			}
+		}
+		// a container that cannot boot: the flows must not run without its beans
+		resp := &WorkerResponse{StatusCode: 500}
+		resp.RiseAnIssueFromError(err, map[string]interface{}{"container": name})
+		responses[name] = resp
+		closeAll()
+		return
+	}
+	w.runFlows(responses, live)
+	closeAll()
+}
+
+func sortedKeys[V any](m map[string]V) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
 }
 
 func (w *Engine) ApplicationContext() context.Context {
@@ -1147,28 +1281,39 @@ func collectGraphActions(workflowName string, g *wsl.Graph) []WorkflowAction {
 		if n == nil || n.Action == nil {
 			continue
 		}
-		wa := WorkflowAction{
-			Workflow: workflowName,
-			State:    name,
-			Module:   n.Action.Module,
-			Name:     n.Action.Name,
-			As:       n.Action.As,
-			Params:   append([]string(nil), n.ParamNames...),
-		}
-		for _, arg := range n.Action.Args {
-			raw := strings.TrimSpace(arg.Raw)
-			an, av := splitNamedArg(raw)
-			wa.Args = append(wa.Args, WorkflowArg{Name: an, Value: av, Raw: raw})
-			if an != "" {
-				wa.ArgNames = append(wa.ArgNames, an)
-			}
-		}
+		wa := workflowActionOf(workflowName, name, n.Action, n.ParamNames)
 		if n.Terminal {
 			wa.Terminal = n.TerminalKind
 		}
 		actions = append(actions, wa)
+		// a container bean's destroy hook is an action too: its module must be
+		// linked just like the factory's
+		if n.Bean != nil && n.Bean.Destroy != nil {
+			actions = append(actions, workflowActionOf(workflowName, name+".destroy", n.Bean.Destroy, nil))
+		}
 	}
 	return actions
+}
+
+// workflowActionOf describes one action call as a WorkflowAction.
+func workflowActionOf(workflowName, state string, a *wsl.Action, params []string) WorkflowAction {
+	wa := WorkflowAction{
+		Workflow: workflowName,
+		State:    state,
+		Module:   a.Module,
+		Name:     a.Name,
+		As:       a.As,
+		Params:   append([]string(nil), params...),
+	}
+	for _, arg := range a.Args {
+		raw := strings.TrimSpace(arg.Raw)
+		an, av := splitNamedArg(raw)
+		wa.Args = append(wa.Args, WorkflowArg{Name: an, Value: av, Raw: raw})
+		if an != "" {
+			wa.ArgNames = append(wa.ArgNames, an)
+		}
+	}
+	return wa
 }
 
 // splitNamedArg parses a WSL named-argument expression of the form
@@ -1235,6 +1380,9 @@ func (w *Engine) buildSchemaMap(name string, graphs map[string]*wsl.Graph, withP
 				return nil, err
 			}
 			schema["ast"] = ast
+			if g.WorkflowType == wsl.ContainerType {
+				schema["graph"] = g
+			}
 			schemas[want] = schema
 		}
 	} else {
@@ -1282,10 +1430,17 @@ func (w *Engine) updateSchemas(schemas map[string]interface{}, resolvers []strin
 }
 
 // CheckFileExistsInEmbedFS checks if a file path exists within the embedded file system.
-func CheckFileExistsInEmbedFS(content embed.FS, path string) bool {
-	// The embedded content (embed.FS) implements fs.FS.
-	// We use the fs.FS.Open() method to check for existence.
-	_, err := content.Open(path)
+func CheckFileExistsInEmbedFS(content fs.FS, path string) bool {
+	// The embedded content (an embed.FS, or any fs.FS such as domain.UnionFS)
+	// implements fs.FS; Open() is the existence check.
+	if !fs.ValidPath(path) {
+		// an absolute or "//"-style path can never be inside an fs.FS; not an error
+		return false
+	}
+	f, err := content.Open(path)
+	if err == nil {
+		_ = f.Close()
+	}
 
 	if err != nil {
 		// os.IsNotExist checks if the error wraps or is exactly the "file not found" error.

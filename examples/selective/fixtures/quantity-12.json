@@ -1,0 +1,7 @@
+{
+  "expected_revision": 1,
+  "target": "quantity",
+  "new_value": {"type": "integer", "value": 12},
+  "source": {"id": "quantity-correction-12", "kind": "fixture", "text": "There were 12 parts."},
+  "reason": "The correction changes only the number of parts."
+}

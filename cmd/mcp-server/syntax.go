@@ -44,6 +44,42 @@ solution > feature > workflow
       }
     }
 
+## container (beans: singletons, factories, parallel boot)
+
+A container declares named beans. Each bean's factory is an ordinary action.
+Boot order is derived from $bean.X references (and explicit needs), never
+written by hand; independent beans boot concurrently, wave by wave.
+
+    container app {
+      bean Db singleton {                       // singleton is the default
+        action infra/db.Connect(dsn: $env.Config.db.dsn, pool: $env.Config.db.pool ?? 10)
+        destroy infra/db.Close(handle: $self)   // runs at shutdown, reverse order
+      }
+      bean Routes {                             // waits for Db: it references $bean.Db
+        action api/http/http.RegisterRoutes(db: $bean.Db)
+      }
+      bean Listener { action api/http/http.Listen(port: $args.port ?? "9999") }
+      bean Server go needs Routes {             // 'go': detached, boot does not wait
+        action api/http/http.Serve(listener: $bean.Listener)
+      }
+      bean Req prototype { action http/request.NewContext(db: $bean.Db) }   // built per Get
+      bean Reports lazy needs Db { action reports/reports.Open() }          // built on first Get
+    }
+
+  - modifiers : singleton | prototype | lazy | go, 'needs A, B', and timeout "30s" (not on go).
+  - SWSL form : bean Name [mods] = mod/class.Method(args) [destroy mod/class.Method(args)]
+  - value     : a bean's value is its action response; read it as $bean.Name.
+  - rules (validation errors): no cycles; no unknown beans; a singleton cannot
+    depend on a prototype; nothing can depend on a go bean (depend on its
+    synchronous half, e.g. Listener); go must be a non-lazy singleton.
+  - a bean has an action and an optional destroy only (let/retry allowed);
+    compose logic inside the factory workflow, not in the bean.
+  - a failed go bean cancels the container (shutdown in reverse order).
+  - tune with const { boot_limit: 4, bean_timeout: "30s", shutdown_timeout: "20s" }.
+  - 'start:' is not used; run it like a workflow, or from a solution with
+    'action container <name>' to keep it live for the steps that follow.
+  - wsl_explain on a container returns the beans and the boot plan (a dry run).
+
 ## State attributes (in this order, before the action)
 
   - if <expr>                           : skip the state (take 'else') when falsy

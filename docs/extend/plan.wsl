@@ -1,0 +1,160 @@
+// =============================================================================
+// PLAN: declarative container layer in WSL (Spring-XML-style wiring)
+//
+// STATUS: IMPLEMENTED 2026-12-10 (phases 0-8 below). The example at the bottom
+// of this file is parsed and planned by internal/wsl/plan_file_test.go, so it
+// cannot rot. Not yet done: see "NOT DONE / FOLLOW-UPS".
+// =============================================================================
+//
+// GOAL
+//   Declare singletons / prototypes ("beans") and their config in WSL, boot
+//   them in dependency order, boot independent ones in parallel, and start
+//   long-running ones detached (like Go's `go`). Orchestration stays in WSL;
+//   Go transitions stay small leaves.
+//
+// WHAT ALREADY EXISTED (reused, not rebuilt)
+//   - const { } nested objects, $constants.a.b; let, ${expr}, `??`, default()
+//   - $env.Config.* and $args.* in action arguments; `extends <module>`
+//   - result binding `as Name`; any identifier as workflow type
+//   - RegisterCustomRunner; parallel/wait; the `container` DI package
+//   - Config profiles = the environment name selecting the config file
+//     (domain.NewEnvironment(env, ...)), so no new config layer was needed.
+//
+// WHAT WAS ADDED
+//   Lifetime        singleton built once (cached value or error), prototype built per
+//                   Get, lazy singleton built on first Get; published to DI as
+//                   "bean:<container>:<Bean>".
+//   Dependency graph  `$bean.X` references + `needs A, B` -> strict DAG -> boot waves.
+//   Detached start  `go` modifier; never joined; failure cancels the container.
+//   Teardown        `destroy` hook; reverse build order; rollback on a failed boot.
+//
+// DESIGN DECISIONS (settled)
+//   - A bean is the named, scoped result of running a factory action. Each factory
+//     runs as its own tiny workflow on a fresh engine, so args, $env, `??`, let and
+//     retry behave exactly as in a normal state. No second execution model.
+//   - Handle model: a bean value is the action's response (data). For a non-data
+//     object (a DB pool) the factory transition keeps the object and returns a
+//     handle (a name/address string); consumers pass the handle. No change to the
+//     transition protocol, so the ABI is untouched. Go transitions may also read
+//     DI "bean:<container>:<Bean>".
+//   - Strict DAG. No setter injection, no autowiring, no cycles.
+//   - Failure of a `go` bean: cancel the container (errgroup semantics), never
+//     swallow, never silently restart.
+//   - Readiness of a `go` bean: depend on its synchronous half (Listener), not a
+//     ready-signal protocol. Nothing may depend on a `go` bean (validation error).
+//   - `needs`: dependencies are inferred from $bean.X; explicit `needs` is for
+//     ordering with no data dependency.
+//   - Bounded fan-out: const { boot_limit, bean_timeout, shutdown_timeout }.
+//   - `container` does wiring + lifecycle only. A bean has an action (+ let/retry)
+//     and an optional destroy; logic composes inside the factory workflow.
+//
+// PHASES
+//   0 RFC                    DONE  engine/docs/RFC_CONTAINER.md
+//   1 StartServer split      DONE  packages/http: Listen (sync bind) + Serve (blocking,
+//                                  stops on ctx/SIGINT); StartServer unchanged for users
+//   2 Parser                 DONE  internal/wsl: bean states, go/needs/destroy as
+//                                  contextual keywords (still plain identifiers
+//                                  elsewhere), `start:` optional for containers
+//   3 Validator              DONE  cycles (with path), unknown beans, self-reference,
+//                                  singleton->prototype, depend-on-go, go+prototype/lazy,
+//                                  duplicates, state-in-container, bean-outside-container
+//   4 Runner                 DONE  engine/workflow/container.go: waves, boot_limit,
+//                                  per-bean timeout, rollback; Engine.ProcessSchemas;
+//                                  runner type "container"; `action container <name>`
+//   5 Lifecycle              DONE  go beans under the container context; failed go bean
+//                                  cancels; destroy hooks in reverse order; idempotent Close
+//   6 Config                 NOT NEEDED  $env.Config, $args, shared consts via `extends`
+//   7 Tooling                PARTLY  wsl_explain prints beans + wave plan (a dry run) and
+//                                  wsl_validate enforces the rules; wsl_syntax_reference
+//                                  documents containers. `kue` itself: see follow-ups.
+//   8 Tests                  DONE  see "VERIFIED BY"
+//
+// VERIFIED BY
+//   internal/wsl/container_test.go            parse, planner, every validation rule
+//   engine/workflow/container_test.go (-race) real transitions through the engine: dependency
+//       values flow ($bean), concurrent waves, boot_limit, rollback + reverse destroy,
+//       singleton-once under concurrent Get, prototype per Get, go bean detached /
+//       stops on Close / failure cancels container, bean timeout, file-based top-level run
+//   cmd/mcp-server/container_explain_test.go  wsl_explain plan output
+//   packages/http .../server_test.go (-race)  busy port fails synchronously; Listen+Serve
+//       serves and stops on context cancel
+//
+// NOT DONE / FOLLOW-UPS
+//   - kue: `kue run` runs containers by file path (.wsl/.swsl) or embedded path
+//     (`kue run embedded:<path>`, or an unprefixed .wsl/.swsl that is not on disk
+//     but is embedded); kue's vendored engine was refreshed by hand-copying the
+//     changed engine/std-http files, NOT `make vendor` (that fails on a missing
+//     go.sum entry for raft-boltdb, pre-existing). A `kue` command that prints the
+//     plan is not added (use the wsl_explain MCP tool meanwhile).
+//   - DONE since: SWSL (`bean Name [mods] = mod/class.Method(args) [destroy ...]`),
+//     per-bean `timeout "30s"` (late results are destroyed, Close waits for them),
+//     prototype tracking + destroy at Close / Container.Release, and `$bean.X` of
+//     lazy/prototype beans from workflows run under a container.
+//   - A file with a container AND workflows boots the container, runs the workflows
+//     with the beans on their context, then shuts it down (Engine.runFlowsWithContainers).
+//   - A timed-out transition that ignores its context cannot be interrupted; it
+//     finishes in the background (Close reports it after shutdown_timeout).
+//   - `Engine.WorkflowConfig` is never populated, so ExecuteWithRunner paths that
+//     validate runner config see an empty config (pre-existing; the container
+//     runner does not require it).
+//   - Pre-existing, unrelated: engine tests in cmd/selective-demo and
+//     examples/selective panic on a nil Application.EmbedFS.
+//
+// =============================================================================
+// EXAMPLE: the existing api_server startup, rewritten as beans
+// (before: packages/http/workflows/solutions/api_server/startup.wsl is one
+//  hand-ordered chain SetupCORS -> RegisterRoutes -> StartServer -> Running)
+// =============================================================================
+
+module api_boot
+
+extends consts
+import api/http
+import infra/db
+
+container api {
+
+  bean Cors singleton {
+    action api/http/http.SetupCORS(options: $constants.cors)
+  }
+
+  bean Db singleton {
+    action infra/db.Connect(dsn: $env.Config.db.dsn, pool: $env.Config.db.pool ?? 10)
+    destroy infra/db.Close(handle: $self)
+  }
+
+  // References Cors and Db, so it waits for both. No order is written anywhere.
+  bean Routes singleton {
+    action api/http/http.RegisterRoutes(
+      modulesPath: $env.Config.application.modules_path,
+      workflowsPath: $env.Config.application.workflows_path,
+      groups: $routes,
+      db: $bean.Db,
+      cors: $bean.Cors
+    )
+  }
+
+  // Synchronous half: binds the socket and returns. A busy port fails the boot.
+  bean Listener singleton {
+    action api/http/http.Listen(port: $args.port ?? "9999")
+  }
+
+  // Detached half, like Go's `go`: runs in its own goroutine, boot does not wait.
+  // `needs Routes` orders it after the routes with no data flowing between them.
+  // Its failure cancels the container context; shutdown stops it first.
+  bean Server go needs Routes {
+    action api/http/http.Serve(listener: $bean.Listener)
+  }
+}
+
+// =============================================================================
+// PLAN THE ENGINE WOULD DERIVE FROM THE REFERENCES ABOVE
+//
+//   wave 1:  Cors || Db || Listener     no dependencies, concurrent (limit K)
+//   wave 2:  Routes                     needs Cors, Db
+//   wave 3:  go Server                  needs Routes, Listener -> detached
+//            container is "booted"; server keeps running
+//
+//   shutdown (context cancelled / SIGINT / SIGTERM):
+//            Server (drain) -> Db.Close      reverse topological order
+// =============================================================================

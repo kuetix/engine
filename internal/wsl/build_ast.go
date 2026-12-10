@@ -203,6 +203,21 @@ func BuildAST(cst *CSTModule) (*Module, error) {
 				}
 				st.End = e
 			}
+			if cs.Bean != nil {
+				if wf.Type != ContainerType {
+					return nil, &SemanticError{Msg: fmt.Sprintf("bean '%s' is only allowed in a 'container' workflow, not '%s %s'", st.Name, wf.Type, wf.Name)}
+				}
+				spec, err := buildBeanSpec(cs.Bean, st, wf.Name)
+				if err != nil {
+					return nil, err
+				}
+				if cs.Bean.Destroy != nil {
+					spec.Destroy = toAction(cs.Bean.Destroy)
+				}
+				st.Bean = spec
+			} else if wf.Type == ContainerType {
+				return nil, &SemanticError{Msg: fmt.Sprintf("container '%s' may only contain 'bean' states, found state '%s'", wf.Name, st.Name)}
+			}
 			if _, exists := wf.States[st.Name]; exists {
 				return nil, &SemanticError{Msg: fmt.Sprintf("duplicate state '%s' in workflow '%s'", st.Name, wf.Name)}
 			}
@@ -218,6 +233,13 @@ func BuildAST(cst *CSTModule) (*Module, error) {
 			wf.States[st.Name] = st
 		}
 		// validations
+		if wf.Type == ContainerType {
+			if err := validateContainer(&wf); err != nil {
+				return nil, err
+			}
+			m.Workflows = append(m.Workflows, wf)
+			continue
+		}
 		if _, ok := wf.States[wf.Start]; !ok {
 			return nil, &SemanticError{Msg: fmt.Sprintf("start state '%s' not found in workflow '%s'", wf.Start, wf.Name)}
 		}
@@ -259,7 +281,67 @@ func BuildAST(cst *CSTModule) (*Module, error) {
 		}
 		m.Workflows = append(m.Workflows, wf)
 	}
+	if err := validateBeanRefsInFile(m); err != nil {
+		return nil, err
+	}
 	return m, nil
+}
+
+// bootsAnotherContainer reports whether the workflow has an
+// `action container <name>` step.
+func bootsAnotherContainer(wf *Workflow) bool {
+	for _, st := range wf.States {
+		if st.Action != nil && strings.HasPrefix(st.Action.Name, ContainerType+" ") {
+			return true
+		}
+	}
+	return false
+}
+
+// validateBeanRefsInFile checks, for a file that declares a container next to
+// ordinary workflows, that every `$bean.X` a workflow reads names a bean of
+// that container. (A file with no container may legitimately read beans of a
+// container booted elsewhere, e.g. from a solution, so nothing is checked.)
+func validateBeanRefsInFile(m *Module) error {
+	known := map[string]bool{}
+	hasContainer := false
+	for i := range m.Workflows {
+		if m.Workflows[i].Type == ContainerType {
+			hasContainer = true
+			for name := range m.Workflows[i].States {
+				known[name] = true
+			}
+		}
+	}
+	if !hasContainer {
+		return nil
+	}
+	for i := range m.Workflows {
+		wf := &m.Workflows[i]
+		if wf.Type == ContainerType || bootsAnotherContainer(wf) {
+			// beans of a container booted by `action container <name>` are not
+			// known here
+			continue
+		}
+		for _, st := range wf.States {
+			if st.Action == nil {
+				continue
+			}
+			raws := make([]string, 0, len(st.Action.Args))
+			for _, a := range st.Action.Args {
+				raws = append(raws, a.Raw)
+			}
+			for _, l := range st.Lets {
+				raws = append(raws, l.Expr.Raw)
+			}
+			for _, ref := range ExtractBeanRefs(raws...) {
+				if !known[ref] {
+					return &SemanticError{Msg: fmt.Sprintf("state '%s' in workflow '%s' reads $bean.%s, but no container in this file declares a bean '%s'", st.Name, wf.Name, ref, ref)}
+				}
+			}
+		}
+	}
+	return nil
 }
 
 // parallelCount extracts the required integer 'count' attribute from a

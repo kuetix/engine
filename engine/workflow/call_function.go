@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/kuetix/engine/engine/domain"
 	"github.com/kuetix/engine/engine/domain/interfaces"
 	"github.com/kuetix/helpers"
 	"github.com/kuetix/logger"
@@ -58,7 +59,11 @@ func CallTransitionByName(path string, workerSessionContext *WorkerSessionContex
 	}
 
 	// Prepare inputs
+	workerSessionContext.resetBeanReads()
 	inputs, err := prepareInput(meta, workerSessionContext, methodVal)
+	if err == nil {
+		err = workerSessionContext.checkBeanReads()
+	}
 	if err != nil {
 		logger.Debugf("Error preparing inputs for %s/%s/%s: %s", service, transitionPath, method, err.Error())
 
@@ -140,6 +145,35 @@ func CallTransitionByName(path string, workerSessionContext *WorkerSessionContex
 			logger.Errorf("Stack trace: %s", string(debug.Stack()))
 		}
 	}()
+	// The optional wrapper owns policy/storage; ordinary calls keep their old path.
+	var hook StepInterceptor
+	if workerSessionContext != nil && workerSessionContext.WorkflowContext != nil {
+		hook, _ = workerSessionContext.WorkflowContext.Value(StepInterceptorKey).(StepInterceptor)
+	}
+	if hook != nil {
+		if workerSessionContext.Flow == nil || workerSessionContext.Flow.CurrentTransition == nil || workerSessionContext.Flow.CurrentState == nil {
+			return nil, fmt.Errorf("intercepted action %s has no current workflow step", path)
+		}
+		step := workerSessionContext.Flow.CurrentTransition.Name
+		if node := workerSessionContext.Flow.CurrentState.Node; node != nil {
+			step = node.Name
+		}
+		arguments := make(map[string]interface{}, len(inputs))
+		for i, value := range inputs {
+			arguments[meta.ArgNames[i]] = value.Interface()
+		}
+		result, err := hook.InvokeStep(StepInvocation{StepID: step, Action: path, Inputs: arguments}, func() (domain.FlowStepResult, error) {
+			returned := methodVal.Call(inputs)
+			if result, ok := extractStepResult(returned); ok {
+				return result, nil
+			}
+			return domain.FlowStepResult{}, fmt.Errorf("intercepted action %s must return FlowStepResult", path)
+		})
+		if err != nil {
+			return nil, err
+		}
+		return []reflect.Value{reflect.ValueOf(result)}, nil
+	}
 	// Call the method
 	results = methodVal.Call(inputs)
 

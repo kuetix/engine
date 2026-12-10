@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	"github.com/mark3labs/mcp-go/mcp"
@@ -165,8 +166,29 @@ type moduleExplain struct {
 type workflowExplain struct {
 	Name   string         `json:"name"`
 	Type   string         `json:"type"`
-	Start  string         `json:"start"`
-	States []stateExplain `json:"states"`
+	Start  string         `json:"start,omitempty"`
+	States []stateExplain `json:"states,omitempty"`
+	// Container workflows: the beans and the boot plan the engine derives from
+	// them. Nothing is executed, so this doubles as a dry run of the boot.
+	Beans []beanExplain `json:"beans,omitempty"`
+	Plan  *planExplain  `json:"plan,omitempty"`
+}
+
+type beanExplain struct {
+	Name    string         `json:"name"`
+	Scope   string         `json:"scope"`
+	Lazy    bool           `json:"lazy,omitempty"`
+	Go      bool           `json:"go,omitempty"`
+	Needs   []string       `json:"needs,omitempty"`
+	Refs    []string       `json:"refs,omitempty"`
+	Action  *actionExplain `json:"action,omitempty"`
+	Destroy *actionExplain `json:"destroy,omitempty"`
+}
+
+type planExplain struct {
+	Waves    [][]string `json:"waves"`
+	Deferred []string   `json:"deferred,omitempty"`
+	Lines    []string   `json:"lines"`
 }
 
 type stateExplain struct {
@@ -211,12 +233,44 @@ func explain(in wslInput, mod *wsl.Module) moduleExplain {
 	}
 	for _, wf := range mod.Workflows {
 		we := workflowExplain{Name: wf.Name, Type: wf.Type, Start: wf.Start}
+		if wf.Type == wsl.ContainerType {
+			explainContainer(&we, wf)
+			out.Workflows = append(out.Workflows, we)
+			continue
+		}
 		for _, st := range wf.States {
 			we.States = append(we.States, explainState(st))
 		}
 		out.Workflows = append(out.Workflows, we)
 	}
 	return out
+}
+
+// explainContainer fills the bean list and boot plan of a container workflow.
+func explainContainer(we *workflowExplain, wf wsl.Workflow) {
+	g := wsl.BuildGraph(wf)
+	names := make([]string, 0, len(wf.States))
+	for n := range wf.States {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	for _, n := range names {
+		st := wf.States[n]
+		if st.Bean == nil {
+			continue
+		}
+		be := beanExplain{Name: n, Scope: st.Bean.Scope, Lazy: st.Bean.Lazy, Go: st.Bean.Go, Needs: st.Bean.Needs, Refs: st.Bean.Refs}
+		if st.Action != nil {
+			be.Action = &actionExplain{Module: st.Action.Module, Name: st.Action.Name, Args: exprList(st.Action.Args), As: st.Action.As}
+		}
+		if d := st.Bean.Destroy; d != nil {
+			be.Destroy = &actionExplain{Module: d.Module, Name: d.Name, Args: exprList(d.Args)}
+		}
+		we.Beans = append(we.Beans, be)
+	}
+	if plan, err := g.Plan(); err == nil {
+		we.Plan = &planExplain{Waves: plan.Waves, Deferred: plan.Deferred, Lines: plan.Describe(g.BeanNodes())}
+	}
 }
 
 func explainState(st *wsl.State) stateExplain {
