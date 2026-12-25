@@ -2,6 +2,7 @@ package workflow
 
 import (
 	"fmt"
+	"reflect"
 	"strings"
 
 	"github.com/kuetix/engine/engine/domain"
@@ -226,6 +227,9 @@ func wslGraphToSchema(g *wsl.Graph) map[string]interface{} {
 		// inject action args as options for this transition
 		if n.Action != nil {
 			mergeActionArgsIntoTransition(tr, argsToOptions(n.Action.Args))
+			if q := quotedArgs(n.Action.Args); len(q) > 0 {
+				tr["quoted_args"] = q
+			}
 			if n.Action != nil && n.Action.As != "" {
 				tr["response"] = n.Action.As
 			}
@@ -332,6 +336,9 @@ func wslGraphToSchema(g *wsl.Graph) map[string]interface{} {
 		// inject action args as options for this transition
 		if n.Action != nil {
 			mergeActionArgsIntoTransition(tr, argsToOptions(n.Action.Args))
+			if q := quotedArgs(n.Action.Args); len(q) > 0 {
+				tr["quoted_args"] = q
+			}
 			if n.Action != nil && n.Action.As != "" {
 				tr["response"] = n.Action.As
 			}
@@ -382,6 +389,7 @@ var reservedTransitionKeys = map[string]struct{}{
 	"from":             {},
 	"node":             {},
 	"constants":        {},
+	"quoted_args":      {},
 	"true":             {},
 	"false":            {},
 	"else":             {},
@@ -446,6 +454,23 @@ func mergeActionArgsIntoTransition(tr map[string]interface{}, args map[string]in
 // argsToOptions converts WSL action args into engine transition options.
 // Supported forms per arg: key: value where value is number, boolean, or string/ident.
 func argsToOptions(args []wsl.Expr) map[string]interface{} {
+	return parseArgs(args, false)
+}
+
+// quotedArgs is argsToOptions for the arguments that hold a quoted string inside
+// an object or array, with those strings marked. The options themselves stay
+// plain for everything that reads them; only argument binding needs the marks.
+func quotedArgs(args []wsl.Expr) map[string]interface{} {
+	marked := parseArgs(args, true)
+	for name, value := range marked {
+		if reflect.DeepEqual(value, unmarked(value)) {
+			delete(marked, name)
+		}
+	}
+	return marked
+}
+
+func parseArgs(args []wsl.Expr, keepQuoted bool) map[string]interface{} {
 	opts := map[string]interface{}{}
 	mergeMap := func(m map[string]interface{}) {
 		for k, v := range m {
@@ -459,7 +484,7 @@ func argsToOptions(args []wsl.Expr) map[string]interface{} {
 		}
 		// If the arg is an object literal, parse and merge
 		if strings.HasPrefix(raw, "{") {
-			if m, ok := parseWSLObject(raw); ok {
+			if m, ok := parseObject(raw, keepQuoted); ok {
 				// Resolve placeholders to <<...>> and basic types are already parsed
 				mergeMap(m)
 				continue
@@ -487,7 +512,12 @@ func argsToOptions(args []wsl.Expr) map[string]interface{} {
 			continue
 		}
 		// Parse the value using the common parser (numbers, bools, quoted strings, placeholders, objects)
-		if v, ok := parseWSLValue(val); ok {
+		// a top-level string stays a plain string; only nested ones are marked
+		v, ok := parseWSLValue(val)
+		if keepQuoted && (strings.HasPrefix(val, "{") || strings.HasPrefix(val, "[")) {
+			v, ok = parseElement(val, true)
+		}
+		if ok {
 			opts[key] = v
 			continue
 		}

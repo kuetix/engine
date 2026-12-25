@@ -61,6 +61,7 @@ type FlowRetry struct {
 
 type FlowTransition struct {
 	Name            string                 `json:"name"`
+	QuotedArgs      map[string]interface{} `json:"quoted_args,omitempty" mapstructure:"quoted_args,omitempty"`
 	If              *string                `json:"if,omitempty"`
 	Else            *string                `json:"else,omitempty"`
 	OnSuccessWhen   *string                `json:"on_success_when,omitempty"`

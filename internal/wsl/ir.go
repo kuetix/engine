@@ -5,7 +5,7 @@ func BuildGraph(wf Workflow) *Graph {
 	g := &Graph{WorkflowName: wf.Name, WorkflowType: wf.Type, Nodes: map[string]*Node{}, Start: wf.Start}
 	// create nodes
 	for name, st := range wf.States {
-		n := &Node{Name: name}
+		n := &Node{Name: name, Line: st.Line}
 		if st.Start {
 			n.Start = true
 		}

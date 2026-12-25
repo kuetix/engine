@@ -436,7 +436,7 @@ func (w *Engine) WSLLoadToSchema(name string, filePath string, withPrefix bool) 
 				t := ts.([]map[string]interface{})[n]
 				if cs, ok := t["constants"]; ok {
 					if cs != nil {
-						constants = helpers.MergeMaps(constants, cs.(map[string]interface{}))
+						constants = mergeConstants(constants, cs.(map[string]interface{}))
 					} else {
 						logger.Warnf("In %s: %s: WSL workflow %s has no resolvers defined", w.Name, w.WorkflowName, want)
 					}
@@ -510,7 +510,7 @@ func (w *Engine) SWSLLoadToSchema(name string, filePath string, withPrefix bool)
 				t := ts.([]map[string]interface{})[n]
 				if cs, ok := t["constants"]; ok {
 					if cs != nil {
-						constants = helpers.MergeMaps(constants, cs.(map[string]interface{}))
+						constants = mergeConstants(constants, cs.(map[string]interface{}))
 					} else {
 						logger.Warnf("In %s: %s: SWSL workflow %s has no resolvers defined", w.Name, w.WorkflowName, want)
 					}
@@ -891,6 +891,22 @@ func (w *Engine) Run() bool {
 	var previous = "_"
 	steps := 0
 	stateVisits := map[string]int{}
+	hook := currentDebugHook()
+	var session *WorkerSessionContext
+	if hook != nil {
+		session = &WorkerSessionContext{
+			Engine:          w,
+			Flow:            w.Flow,
+			Worker:          w.Worker,
+			WorkflowContext: w.Worker.GetWorkflowContext(),
+			Parser:          NewParser(),
+		}
+		defer hook.Enter(session)()
+	}
+	abort := func(err error) bool {
+		w.Worker.SetError(issues.NewIssue(err.Error(), err), http.StatusInternalServerError)
+		return false
+	}
 	for w.can(customNextStepName) {
 		w.next(customNextStepName)
 		customNextStepName = ""
@@ -943,7 +959,18 @@ func (w *Engine) Run() bool {
 			panic(fmt.Sprintf("CurrentTransition is nil, ensure NEXT transition is correctly named and FROM is supported %s transtition, trace: %v", w.Flow.LastTrace, w.Flow.Trace))
 		}
 
+		if hook != nil {
+			if err := hook.BeforeStep(session); err != nil {
+				return abort(err)
+			}
+		}
+
 		ok, nextStateName := w.Worker.ProcessState(w.Engine, w.Flow)
+		if hook != nil {
+			if err := hook.AfterStep(session, ok); err != nil {
+				return abort(err)
+			}
+		}
 		if !ok {
 			if w.Flow.CurrentTransition.ContinueOnFail {
 				ok = true
@@ -1422,11 +1449,28 @@ func (w *Engine) updateSchemas(schemas map[string]interface{}, resolvers []strin
 			constants = map[string]interface{}{}
 		}
 		schema["resolvers"] = helpers.AppendUnique(schema["resolvers"].([]string), resolvers)
-		schema["constants"] = helpers.MergeMaps(schema["constants"].(map[string]interface{}), constants)
+		schema["constants"] = mergeConstants(schema["constants"].(map[string]interface{}), constants)
 		schemas[want] = schema
 	}
 
 	return schemas
+}
+
+// mergeConstants lays src over dst: objects merge key by key, anything else,
+// arrays included, is replaced. The engine merges a workflow's constants into
+// themselves, so merging the same value twice must change nothing
+// (helpers.MergeMaps appends to arrays).
+func mergeConstants(dst, src map[string]interface{}) map[string]interface{} {
+	for key, value := range src {
+		d, dIsMap := dst[key].(map[string]interface{})
+		s, sIsMap := value.(map[string]interface{})
+		if dIsMap && sIsMap {
+			dst[key] = mergeConstants(d, s)
+		} else {
+			dst[key] = value
+		}
+	}
+	return dst
 }
 
 // CheckFileExistsInEmbedFS checks if a file path exists within the embedded file system.

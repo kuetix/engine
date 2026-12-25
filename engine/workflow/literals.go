@@ -5,6 +5,58 @@ import (
 	"strings"
 )
 
+// literalString is a quoted string written inside an object or array argument.
+// Every other string found there is a reference and is looked up when the step
+// runs, so the quotes must be remembered until then: see RecursiveParseProperty.
+type literalString string
+
+// unmarked returns v with every literalString turned back into a string.
+func unmarked(v interface{}) interface{} {
+	switch x := v.(type) {
+	case literalString:
+		return string(x)
+	case map[string]interface{}:
+		m := make(map[string]interface{}, len(x))
+		for k, e := range x {
+			m[k] = unmarked(e)
+		}
+		return m
+	case []interface{}:
+		a := make([]interface{}, len(x))
+		for i, e := range x {
+			a[i] = unmarked(e)
+		}
+		return a
+	}
+	return v
+}
+
+// quoted reports whether raw is a quoted string that must be taken as written.
+// A quoted "<<name>>" template is still resolved.
+func quoted(raw string) bool {
+	raw = strings.TrimSpace(raw)
+	return len(raw) >= 2 && (raw[0] == '"' || raw[0] == '\'') && raw[len(raw)-1] == raw[0] && !strings.Contains(raw, "<<")
+}
+
+// parseElement parses one element of an object or array.
+func parseElement(raw string, keepQuoted bool) (interface{}, bool) {
+	switch {
+	case keepQuoted && strings.HasPrefix(raw, "{"):
+		if m, ok := parseObject(raw, true); ok {
+			return m, true
+		}
+	case keepQuoted && strings.HasPrefix(raw, "["):
+		if a, ok := parseArray(raw, true); ok {
+			return a, true
+		}
+	}
+	v, ok := parseWSLValue(raw)
+	if s, isString := v.(string); ok && isString && keepQuoted && quoted(raw) {
+		return literalString(s), true
+	}
+	return v, ok
+}
+
 // parseWSLValue parses a WSL inline value expression into a Go value.
 // Supported:
 // - array literals: [value1, value2, ...] (nested supported)
@@ -62,6 +114,10 @@ func parseWSLValue(raw string) (interface{}, bool) {
 
 // parseWSLObject parses a WSL object literal like {key: value, nested: { ... }}.
 func parseWSLObject(raw string) (map[string]interface{}, bool) {
+	return parseObject(raw, false)
+}
+
+func parseObject(raw string, keepQuoted bool) (map[string]interface{}, bool) {
 	raw = strings.TrimSpace(raw)
 	if !strings.HasPrefix(raw, "{") {
 		return nil, false
@@ -186,7 +242,7 @@ func parseWSLObject(raw string) (map[string]interface{}, bool) {
 		}
 	haveValue:
 		valStr := strings.TrimSpace(raw[valStart:i])
-		if v, ok := parseWSLValue(valStr); ok {
+		if v, ok := parseElement(valStr, keepQuoted); ok {
 			m[keyStr] = v
 		}
 		// skip trailing spaces and optional comma
@@ -200,6 +256,10 @@ func parseWSLObject(raw string) (map[string]interface{}, bool) {
 // parseWSLArray parses a WSL array literal like [value1, value2, ...].
 // Supports nested arrays and objects: [[1, 2], {key: value}]
 func parseWSLArray(raw string) ([]interface{}, bool) {
+	return parseArray(raw, false)
+}
+
+func parseArray(raw string, keepQuoted bool) ([]interface{}, bool) {
 	raw = strings.TrimSpace(raw)
 	if !strings.HasPrefix(raw, "[") {
 		return nil, false
@@ -285,7 +345,7 @@ func parseWSLArray(raw string) ([]interface{}, bool) {
 		valStr := strings.TrimSpace(raw[valStart:i])
 		// Skip empty values but allow parsing to continue
 		if valStr != "" {
-			if v, ok := parseWSLValue(valStr); ok {
+			if v, ok := parseElement(valStr, keepQuoted); ok {
 				arr = append(arr, v)
 			}
 			// Note: If parsing fails, we skip the element rather than fail the entire array

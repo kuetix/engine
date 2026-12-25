@@ -4,6 +4,7 @@ import (
 	baseContext "context"
 	"fmt"
 	"net/http"
+	"reflect"
 	"regexp"
 	"strconv"
 	"strings"
@@ -418,6 +419,8 @@ func (p *WorkerSessionContext) GetPropertyAsInt64(key string, defaultValue int64
 func (p *WorkerSessionContext) RecursiveParseProperty(prop interface{}) (key string, value interface{}, err error) {
 	var parsedVal interface{}
 	switch v := prop.(type) {
+	case literalString:
+		return "", string(v), nil
 	case string:
 		return p.ParseProperty(v)
 	case map[string]interface{}:
@@ -703,6 +706,18 @@ func (p *WorkerSessionContext) ConvertToStringSlice(key string) ([]string, bool)
 	return results.([]string), true
 }
 
+// asWritten swaps an argument for its marked twin, if raw is what the step's own
+// action wrote (and not a variable or option that happens to share the name).
+func (p *WorkerSessionContext) asWritten(name string, raw interface{}) interface{} {
+	if p.Flow == nil || p.Flow.CurrentTransition == nil {
+		return raw
+	}
+	if marked, ok := p.Flow.CurrentTransition.QuotedArgs[name]; ok && reflect.DeepEqual(unmarked(marked), raw) {
+		return marked
+	}
+	return raw
+}
+
 func (p *WorkerSessionContext) ExprLookup(argName string) (value interface{}, err error) {
 	argName = strings.TrimSpace(argName)
 	argName = strings.Trim(argName, "\" \t\n\r")
@@ -738,7 +753,7 @@ func (p *WorkerSessionContext) ExprLookup(argName string) (value interface{}, er
 			return nil, fmt.Errorf("error getting property %q from WorkerSessionContext: %w", argName, err)
 		}
 	} else {
-		_, value, err = p.RecursiveParseProperty(raw)
+		_, value, err = p.RecursiveParseProperty(p.asWritten(argName, raw))
 		if err != nil {
 			logger.Debugf("error getting property %q from WorkerSessionContext: %v", argName, p.GetLookupContext())
 			return nil, fmt.Errorf("error getting property %q from WorkerSessionContext: %w", argName, err)

@@ -22,6 +22,8 @@ github.com/kuetix/container v0.1.0 h1:1xaYGcRRlNTKzWlSEE+LcKN/t3Y5YnzlTnXZeHqAkb
 github.com/kuetix/container v0.1.0/go.mod h1:5XTD3239VlsqjAyeGYTdFJeFcF3CPUZaUmbSfo6CPgg=
 github.com/kuetix/helpers v1.0.0 h1:QUP5ib3XG3PQiYAwo/9Ficre5hl400OILRKGZQwzKQc=
 github.com/kuetix/helpers v1.0.0/go.mod h1:Sp6hNpfyQk5/ceeYdcJihxT7czxmSZCTwOYCUYlZzlI=
+github.com/kuetix/helpers v1.0.1 h1:W7dwJ+DalZZ0uIHrAhRI96nAs2qJDUW7G+lpeB5HZXw=
+github.com/kuetix/helpers v1.0.1/go.mod h1:Sp6hNpfyQk5/ceeYdcJihxT7czxmSZCTwOYCUYlZzlI=
 github.com/kuetix/logger v1.0.0 h1:1UiqbLKMLaM8P4gOM4M5Bq+iFn3biw9Fm1bUnNZ1vRw=
 github.com/kuetix/logger v1.0.0/go.mod h1:TZaG+KLgpqYDDi3foOl+vP64KHMuSVry5X5KdkEyw/U=
 github.com/kuetix/uuid v0.1.0 h1:9NWIXIQrL+ZpqPtUVvM/CyaZZU5JFpuKpRzjYvJATQs=

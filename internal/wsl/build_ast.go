@@ -52,7 +52,7 @@ func BuildAST(cst *CSTModule) (*Module, error) {
 		workflowType := cw.TypeTok.Lexeme
 		wf := Workflow{Name: cw.NameTok.Lexeme, Type: workflowType, Start: cw.StartName.Lexeme, States: map[string]*State{}}
 		for idx, cs := range cw.States {
-			st := &State{Name: cs.NameTok.Lexeme}
+			st := &State{Name: cs.NameTok.Lexeme, Line: cs.NameTok.Pos.Line}
 			// state parameters
 			if len(cs.Params) > 0 {
 				for _, pt := range cs.Params {

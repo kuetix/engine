@@ -3,16 +3,14 @@
 Kuetix Engine is the core runtime and modular workflow engine that powers Kuetix applications. It provides a lightweight bootstrap, dependency injection, configuration, and a workflow subsystem to orchestrate tasks and services.
 
 ## Features
-- Modular architecture with pluggable modules under `modules/`
-- Workflow runtime with support for `workflow`, `feature`, and `solution` types
+- Modular architecture with pluggable transition modules
+- Workflow runtime with `workflow`, `feature`, `solution` and `container` types
 - Hierarchical execution: solutions orchestrate features; features orchestrate workflows
-- Dependency injection helpers in `boot/` and `modules/`
-- Structured logging under `pkg/helpers/logger/`
-- Config profiles for development and production in `runtime/etc/`
-- Example workflows in `runtime/workflows/`
-- **SimplifiedWSL** (`.swsl`) — concise workflow syntax with `->` chaining and `<-` error binding
-- **Nested const blocks** — objects and arrays in `const` blocks with automatic type conversion
-- **On Success When** — conditional transitions based on step result expressions
+- Expressions, guards, `let` bindings, `foreach`, `while`, `retry` and parallel execution
+- **SimplifiedWSL** (`.swsl`): concise workflow syntax with `->` chaining and `<-` error binding
+- **Nested const blocks**: objects and arrays in `const` blocks with automatic type conversion
+- **On success when**: conditional transitions based on step result expressions
+- MCP server for parsing, validating, explaining and running workflows
 
 ## Persisted selective-recalculation example
 
@@ -76,220 +74,84 @@ The CLI integration suite deliberately kills a process after a running action is
 ## Getting Started
 
 ### Prerequisites
-- Go 1.21+
+- Go 1.26.1+
 - Make (optional, for convenience)
-- Docker (optional, for running examples via docker-compose)
 
-### Clone
+### Build and test
 ```bash
 git clone https://github.com/kuetix/engine.git
 cd engine
+make build   # builds the MCP server: ./mcp-server
+make test
 ```
 
-### Build
-Using Makefile:
+Run `make help` for all targets.
+
+### Embed the engine
 ```bash
-make kue
+go get github.com/kuetix/engine
 ```
 
-Or directly with Go:
-```bash
-go build ./...
-```
-
-### Quick Start
-```bash
-# Build the kue CLI
-make kue
-
-# Create a new application project
-./runtime/bin/kue create --name my_project --app-type cli
-
-# Add a module to an existing project
-./runtime/bin/kue add module my_module
-
-# Update the module cache (di.go, meta.go, modules.json)
-./runtime/bin/kue update
-
-# Show project components
-./runtime/bin/kue show
-
-# Show help
-./runtime/bin/kue --help
-```
-
-See [Kue CLI Documentation](#kue-cli) below for detailed usage.
-
-### Configuration
-Configuration files live under `runtime/etc/` with separate profiles, e.g.:
-- `runtime/etc/development`
-- `runtime/etc/production`
-
-Logs are written to `runtime/log/` by default.
-
-### Workflows
-Sample workflows can be found in:
-- `runtime/workflows/common`
-- `runtime/workflows/workflow`
-- `runtime/workflows/wsl_hello_world`
-- `runtime/workflows/hierarchical_example`
-
-#### SimplifiedWSL
-Kuetix Engine supports **SimplifiedWSL**, a streamlined syntax for defining workflows without verbose boilerplate. See [SimplifiedWSL Documentation](docs/SIMPLIFIED_WSL.md) for details.
-
-#### Hierarchical Execution
-Workflows can be organized hierarchically: solutions orchestrate features, features orchestrate workflows, all sharing a single `WorkerSessionContext`. See [Hierarchical Execution Documentation](docs/HIERARCHICAL_EXECUTION.md) for details.
-
-## Project Layout
-```
-boot/          # Bootstrapping helpers and services
-cmd/           # CLI entrypoints
-  kue/         # Main workflow CLI tool (create, add, update, show, templates, version)
-docs/          # Additional documentation
-event/         # Event types and handlers
-internal/      # Internal WSL parser (wsl, simplified_wsl)
-modules/       # Optional modules and integrations
-packaging/     # Distribution packages (Homebrew, Debian)
-pkg/           # Public packages (workflow, domain, services, helpers)
-runtime/       # Config, logs, and example workflows
-tests/         # Test suites and fixtures
-```
-
-## CLI Tools
+The entry point is `engine.RunWorkflow(env string, options *domain.Options)`, where `env` selects the configuration profile.
 
 ### Kue CLI
-
-The `kue` command is the primary CLI tool for Kuetix workflow development. It provides project scaffolding, code generation, module cache management, and more.
-
-**Installation:**
-```bash
-# Build locally
-make kue
-
-# Install globally
-go install github.com/kuetix/engine/cmd/kue@latest
-
-# Install via Homebrew (macOS/Linux)
-brew install kuetix/tap/kue
-
-# Install via APT (Ubuntu/Debian)
-sudo apt install ./dist/kue_0.1.0_amd64.deb
-```
-
-**Commands:**
-
-#### `kue create` - Create a new project
-Create a new application or package from a template:
-```bash
-kue create --name my_app --app-type cli
-kue create -n my_api -a api
-kue create -n my_package -a package -o ./projects
-```
-
-Options:
-- `--name, -n`: Project name (required)
-- `--app-type, -a`: Application type (default: cli)
-  - `cli`: CLI application
-  - `api`: Web API application
-  - `consumer`: AMQP queue consumer (Apache ActiveMQ)
-  - `service`: Background service/daemon
-  - `package`: Reusable package with workflows/features/solutions
-  - `all`: Full application with all types
-- `--output, -o`: Output directory (default: current directory)
-- `--force, -f`: Force creation without confirmation
-
-#### `kue add` - Add components to an existing project
-Add modules, workflows, features, solutions, or transitions:
-```bash
-kue add module payment
-kue add workflow order-processing
-kue add feature payment-gateway
-kue add solution e-commerce
-kue add transition payment ProcessPayment
-```
-
-Subcommands: `module`, `workflow`, `feature`, `solution`, `transition`
-
-#### `kue update` - Update module cache
-Regenerate the module cache files (`di.go`, `meta.go`, `modules.json`) after adding or modifying modules:
-```bash
-kue update
-kue update --verbose
-kue update --quiet
-```
-
-Options:
-- `--verbose, -v`: Verbose mode
-- `--quiet, -q`: Quiet mode
-
-#### `kue show` - Show project components
-List applications, solutions, features, and workflows in the current project:
-```bash
-kue show
-```
-
-#### `kue templates` - Manage template cache
-Download, update, or inspect the local template cache:
-```bash
-kue templates download
-kue templates update
-kue templates clear
-kue templates status
-```
-
-#### `kue register` - Register a new account
-Register a Kuetix account:
-```bash
-kue register --email user@example.com --password my-secret
-kue register --email user@example.com --password my-secret --name "John Doe" --username johndoe
-```
-
-Options:
-- `--email`: Email (required)
-- `--password`: Password (required)
-- `--name`: Display name (optional)
-- `--username`: Username (optional)
-- `--host, -h`: API host (default: api.kuetix.com)
-
-#### `kue profile` - Manage your profile
-Get and update authenticated profile data:
-```bash
-kue profile get
-kue profile update --name "John Doe"
-kue profile update --username johndoe
-kue profile update --name "John Doe" --username johndoe
-```
-
-Subcommands:
-- `get`: Get current profile (requires login)
-- `update`: Update `name` and/or `username` (requires login)
-
-#### `kue version` - Show version information
-```bash
-kue version
-```
-
-**Global Template Options:**
-
-Templates are loaded from an external source. The priority is: local path > git > web URL.
+The `kue` CLI (project scaffolding, module cache generation, running workflows, the registry) lives in its own repository: [kuetix/kue](https://github.com/kuetix/kue).
 
 ```bash
-# Use a specific template version
-kue --template-version 0.1.0 create --name myapp
-
-# Use templates from a local directory
-kue --template-path /path/to/templates create --name myapp
-
-# Use templates from a git repository
-kue --template-git https://github.com/user/templates.git create --name myapp
-
-# Use a custom URL
-kue --template-url https://example.com/templates/ create --name myapp
+curl -fsSL https://raw.githubusercontent.com/kuetix/kue/main/scripts/install.sh | sh
+kue run ./flow.wsl
 ```
 
-Environment variables: `KUE_TEMPLATE_URL`, `KUE_TEMPLATE_VERSION`, `KUE_TEMPLATE_PATH`, `KUE_TEMPLATE_GIT`
+See the [CLI reference](https://docs.kuetix.com/docs/reference/cli/).
 
-See [Template System Documentation](docs/TEMPLATE_SYSTEM.md) for full details.
+## MCP server
+
+`cmd/mcp-server` exposes the WSL/SWSL parser and workflow tooling over the Model Context Protocol (stdio by default, `-http` for SSE or streamable HTTP). See [its README](cmd/mcp-server/README.md).
+
+## Remote debugging
+
+The engine has a step debugger: breakpoints (optionally conditional), continue, step over, step into sub-workflows, step out, pause, kill, break on error, and reading or changing variables while a run is paused.
+
+It is off unless `KUETIX_DEBUG_ADDR` is set for a program that starts through `engine.RunWorkflow`:
+
+```bash
+KUETIX_DEBUG_ADDR=127.0.0.1:2345 KUETIX_DEBUG_TOKEN=change-me KUETIX_DEBUG_STOP=1 ./your-app
+```
+
+From another terminal, or from another machine through `ssh -L 2345:127.0.0.1:2345 host`:
+
+```bash
+go run ./cmd/wsl-debug -addr 127.0.0.1:2345 -token change-me
+```
+
+```
+(wsl) b Pay if $amount > 100   # breakpoint on a state name or module.Method
+(wsl) c                        # continue
+(wsl) v                        # all variables
+(wsl) p $order.total           # evaluate an expression
+(wsl) s                        # step into; n = step over, o = step out
+(wsl) help
+```
+
+| Variable | Meaning |
+| --- | --- |
+| `KUETIX_DEBUG_ADDR` | listen address; enables the debugger |
+| `KUETIX_DEBUG_TOKEN` | bearer token; generated and printed to stderr if empty |
+| `KUETIX_DEBUG_STOP` | pause every new run at its first state |
+| `KUETIX_DEBUG_ON_ERROR` | pause after a state that fails |
+| `KUETIX_DEBUG_CERT`, `KUETIX_DEBUG_KEY` | serve HTTPS |
+| `KUETIX_DEBUG_ORIGIN` | web origins allowed to connect from a browser, comma-separated |
+
+### Editors and Studio
+
+- **VS Code and JetBrains** use the Debug Adapter Protocol adapter: `go install ./cmd/wsl-dap`, then see the debugging section of each plugin in [kuetix/ide-plugins](https://github.com/kuetix/ide-plugins). Line breakpoints are mapped to states using your local copy of the workflow.
+- **Studio** has a Debug panel that connects from the browser. Set `KUETIX_DEBUG_ORIGIN` to the address Studio is served from, for example `http://localhost:5173`.
+
+Programs that do not use `RunWorkflow` can call `debugger.Start`. The HTTP/JSON protocol is documented on `Debugger.Handler` in `engine/debugger/server.go`.
+
+**Security:** anyone with the token can read and change everything in a paused run. Values under secret-looking keys (password, token, api key, ...) are redacted and the process environment is left out of `v`, but `p` expressions can still reach them. Keep it on loopback, and do not leave it enabled in production.
+
+Limits: it pauses between states, not inside a transition, so `foreach` iterations, retries and parallel branches run as one step. Timeouts (HTTP requests, container beans) keep counting while paused. If no client is heard from for 10 minutes, the debugger drops its breakpoints and resumes everything.
 
 ## Workflow Language (WSL)
 
@@ -318,8 +180,8 @@ workflow main {
         action myModule.DoSomething(
             timeout: $constants.cfg.timeout
         ) as result
-        on success when <<result.ok>> == true -> Done
-        on success -> Retry
+        on success when $result.ok == true -> Done
+        on success -> Done
     }
 
     state Done {
@@ -331,6 +193,8 @@ workflow main {
 **Const blocks** support nested objects and arrays with automatic type conversion (string, int64, float64, bool, null).
 
 **`on success when`** allows conditional transitions based on the step result.
+
+See [expressions and loops](https://docs.kuetix.com/docs/wsl/expressions-and-loops/) for `let`, `foreach`, `while` and `retry`.
 
 ### SimplifiedWSL
 
@@ -350,7 +214,7 @@ def errors.OnAnyError() as errorHandler -> .
 speak.Say(on: "message", v: $constants.msg) <- errorHandler -> common.Response(message: "Done") -> .
 ```
 
-See [SimplifiedWSL Documentation](docs/SIMPLIFIED_WSL.md) for full syntax reference.
+See the [SimplifiedWSL documentation](https://docs.kuetix.com/docs/wsl/simplified-syntax/).
 
 ### Hierarchical Execution
 
@@ -362,8 +226,9 @@ Solution  →  can call features, workflows, and actions
     Workflow → can call actions
 ```
 
-**Regular WSL:**
 ```wsl
+module example
+
 feature payment_gateway {
     start: Step1
 
@@ -383,66 +248,24 @@ feature payment_gateway {
 }
 ```
 
-**SimplifiedWSL:**
-```swsl
-feature payment_gateway
+See the [hierarchical execution documentation](https://docs.kuetix.com/docs/wsl/hierarchical-execution/).
 
-workflow:validate_payment() <-
-workflow:process_payment() -> .
+### Containers
+
+A `container` workflow declares dependency-wired beans that boot in parallel and shut down in reverse order. See the [container documentation](https://docs.kuetix.com/docs/wsl/containers/).
+
+## Project Layout
 ```
-
-See [Hierarchical Execution Documentation](docs/HIERARCHICAL_EXECUTION.md) for full details.
-
-## Docker Support
-
-Run Kuetix Engine workflows using Docker Compose:
-
-```bash
-# Start all services (including workflow runner)
-docker-compose up
-
-# Start specific service
-docker-compose up workflow
-
-# Run a workflow in a container
-docker-compose run --rm workflow /bin/bash -c "cd /app && kue update && kue show"
+boot/          # Bootstrapping helpers and metadata cache
+cmd/           # mcp-server and selective-demo entrypoints
+docs/          # Design documents and RFCs
+engine/        # Runtime: domain types, manager, services, workflow execution
+event/         # Event bus
+examples/      # Runnable examples
+internal/wsl/  # WSL and SimplifiedWSL parsers
+modules/       # Module registration stubs and templates
+tests/         # Test bootstrap and fixtures
 ```
-
-The `docker-compose.yaml` includes a dedicated `workflow` service for running workflows in containers.
-
-## Packaging
-
-### Homebrew (macOS/Linux)
-
-The Homebrew formula is available at `packaging/homebrew/kue.rb`. To create a tap:
-
-```bash
-# Create a Homebrew tap repository
-brew tap kuetix/tap https://github.com/kuetix/homebrew-tap
-
-# Install kue
-brew install kue
-```
-
-### Debian/Ubuntu Package
-
-Build a `.deb` package for Ubuntu/Debian:
-
-```bash
-# Build the package
-cd packaging/debian
-./build-deb.sh
-
-# Install the package
-sudo dpkg -i ../../dist/kue_0.1.0_amd64.deb
-```
-
-The build script creates a Debian package in the `dist/` directory.
-
-## Development
-- Use `make test` to run tests.
-- Module definition is in `go.mod`.
-- See [CLI Documentation](docs/CLI.md) for the full `kue` command reference.
 
 ## License
 This project is licensed under the terms of the LICENSE file included in this repository. See `LICENSE` and `NOTICE` for details.

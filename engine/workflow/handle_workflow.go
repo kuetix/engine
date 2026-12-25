@@ -61,6 +61,8 @@ func (hw *handleWorkflow) ProcessWorkflow(c context.Context, workflowName string
 	worker.SetDebug(hw.options["debug"].(bool))
 	hw.Worker = &worker
 	workflowEngine := NewWorkflowEngine(hw.GetEngineName(), hw.Application)
+	// sub-workflow runners read the config back from the engine
+	workflowEngine.(*Engine).WorkflowConfig = hw.WorkflowConfig
 	hw.Engine = &workflowEngine
 	workflowEngine.SetPreventLogError(hw.options["preventLogError"].(bool))
 	result := workflowEngine.Process(c, workflowName, worker)
@@ -87,6 +89,8 @@ func (hw *handleWorkflow) processSchemas(c context.Context, workflowName string,
 	worker.SetDebug(hw.options["debug"].(bool))
 	hw.Worker = &worker
 	workflowEngine := NewWorkflowEngine(hw.GetEngineName(), hw.Application)
+	// sub-workflow runners read the config back from the engine
+	workflowEngine.(*Engine).WorkflowConfig = hw.WorkflowConfig
 	hw.Engine = &workflowEngine
 	workflowEngine.SetPreventLogError(hw.options["preventLogError"].(bool))
 	return workflowEngine.(*Engine).ProcessSchemas(c, workflowName, schemas, worker)

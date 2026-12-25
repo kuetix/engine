@@ -76,6 +76,7 @@ type ForEach struct {
 }
 
 type State struct {
+	Line           int // 1-based source line, 0 for generated states
 	Name           string
 	Params         []string
 	Action         *Action
@@ -165,6 +166,7 @@ type Graph struct {
 }
 
 type Node struct {
+	Line           int // 1-based source line, 0 if unknown
 	Name           string
 	Action         *Action
 	ParamNames     []string

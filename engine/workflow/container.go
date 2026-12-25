@@ -4,12 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"os/signal"
 	"reflect"
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -81,6 +83,7 @@ type beanState struct {
 	built bool
 	val   interface{}
 	err   error
+	stats beanCounters // lock-free; see container_stats.go
 }
 
 // Container is a booted (or bootable) set of beans.
@@ -101,6 +104,7 @@ type Container struct {
 	detached  sync.WaitGroup  // `go` beans
 	abandoned sync.WaitGroup  // builds that outlived their timeout
 	hasGo     bool
+	stats     containerCounters
 	closed    bool
 	closeErr  error
 }
@@ -121,6 +125,9 @@ func NewContainer(ctx context.Context, name string, g *wsl.Graph, constants map[
 	if err != nil {
 		return nil, fmt.Errorf("container %q: %w", name, err)
 	}
+	// The caller goes on writing its variables while `go` beans run, so keep our
+	// own snapshot: beans see them as they were when the container was created.
+	opts.Context = isolatedContext(opts.Context)
 	if constants == nil {
 		constants = map[string]interface{}{}
 	}
@@ -146,6 +153,7 @@ func NewContainer(ctx context.Context, name string, g *wsl.Graph, constants map[
 	}
 	cctx, cancel := context.WithCancelCause(ctx)
 	c := &Container{name: name, graph: g, plan: plan, constants: constants, opts: opts, ctx: cctx, cancel: cancel, state: map[string]*beanState{}}
+	c.stats.waveNanos = make([]atomic.Int64, len(plan.Waves))
 	for n, node := range g.Nodes {
 		c.state[n] = &beanState{}
 		if node.Bean != nil && node.Bean.Go {
@@ -175,8 +183,14 @@ func (c *Container) HasDetached() bool { return c.hasGo }
 // reverse order and the aggregated error is returned.
 func (c *Container) Boot() error {
 	logger.Debugf("[container] %s: booting %d wave(s)", c.name, len(c.plan.Waves))
+	bootStart := time.Now()
+	c.stats.bootStart.Store(bootStart.UnixNano())
+	defer func() { c.stats.bootNanos.Store(time.Since(bootStart).Nanoseconds()) }()
 	for i, wave := range c.plan.Waves {
-		if err := c.bootWave(i, wave); err != nil {
+		waveStart := time.Now()
+		err := c.bootWave(i, wave)
+		c.stats.waveNanos[i].Store(time.Since(waveStart).Nanoseconds())
+		if err != nil {
 			cerr := c.Close()
 			return errors.Join(err, cerr)
 		}
@@ -255,8 +269,14 @@ func (c *Container) startDetached(name string) {
 		}()
 		node := c.graph.Nodes[name]
 		deps, err := c.resolveDeps(c.ctx, node)
+		end := c.trackDetached(name)
 		if err == nil {
 			_, err = c.run(c.ctx, name, node.Action, node, c.withDeps(deps), nil)
+		}
+		if err != nil && c.ctx.Err() != nil {
+			end(nil) // stopped by the container, not a failure of the bean
+		} else {
+			end(err)
 		}
 		if err != nil && c.ctx.Err() == nil {
 			logger.Errorf("[container] %s: go bean %s failed: %v", c.name, name, err)
@@ -286,6 +306,7 @@ func (c *Container) get(ctx context.Context, name string) (interface{}, error) {
 	if node.Bean.Go {
 		return nil, fmt.Errorf("container %s: bean %q is a detached 'go' bean and has no value", c.name, name)
 	}
+	c.counters(name).lookups.Add(1)
 	if node.Bean.Scope == wsl.ScopePrototype {
 		deps, err := c.resolveDeps(ctx, node)
 		if err != nil {
@@ -367,6 +388,7 @@ func (c *Container) ensure(ctx context.Context, name string) (interface{}, error
 	deps, err := c.resolveDeps(ctx, node)
 	if err != nil {
 		st.built, st.err = true, err
+		c.markFailed(name, err)
 		return nil, err
 	}
 	if err := ctx.Err(); err != nil {
@@ -403,6 +425,13 @@ func (c *Container) timeoutFor(node *wsl.Node) time.Duration {
 // is destroyed at once (its destroy hook runs) so a late success does not leak
 // a resource. Close waits for abandoned builds up to shutdown_timeout.
 func (c *Container) build(ctx context.Context, name string, node *wsl.Node, deps map[string]interface{}) (interface{}, error) {
+	end := c.trackBuild(name)
+	v, err := c.buildBounded(ctx, name, node, deps)
+	end(err)
+	return v, err
+}
+
+func (c *Container) buildBounded(ctx context.Context, name string, node *wsl.Node, deps map[string]interface{}) (interface{}, error) {
 	timeout := c.timeoutFor(node)
 	if timeout <= 0 {
 		return c.run(ctx, name, node.Action, node, c.withDeps(deps), nil)
@@ -435,8 +464,11 @@ type buildResult struct {
 // and destroys whatever it eventually produced.
 func (c *Container) abandon(name string, node *wsl.Node, ch <-chan buildResult) {
 	c.abandoned.Add(1)
+	c.stats.abandonedN.Add(1)
+	c.stats.abandonedT.Add(1)
 	go func() {
 		defer c.abandoned.Done()
+		defer c.stats.abandonedN.Add(-1)
 		r := <-ch
 		if r.err != nil {
 			return
@@ -465,8 +497,13 @@ func (c *Container) destroyValue(name string, node *wsl.Node, value interface{})
 	}
 	dctx, cancel := context.WithTimeout(context.WithoutCancel(c.ctx), c.opts.ShutdownTimeout)
 	defer cancel()
+	start := time.Now()
 	_, err := c.run(dctx, name+".destroy", node.Bean.Destroy, &wsl.Node{}, c.beans(), value)
+	bc := c.counters(name)
+	bc.destroys.Add(1)
+	bc.destroyNs.Add(time.Since(start).Nanoseconds())
 	if err != nil {
+		bc.destroyErrs.Add(1)
 		return &BeanError{Bean: name + " (destroy)", Err: err}
 	}
 	return nil
@@ -520,10 +557,7 @@ func (c *Container) run(ctx context.Context, label string, action *wsl.Action, n
 	engine := NewWorkflowEngine(c.opts.App.EngineName, c.opts.App).(*Engine)
 	schemas := engine.updateSchemas(map[string]interface{}{flowName: schema}, nil, c.constants)
 
-	bctx := make(map[string]interface{}, len(c.opts.Context)+2)
-	for k, v := range c.opts.Context {
-		bctx[k] = v
-	}
+	bctx := isolatedContext(c.opts.Context)
 	bctx["bean"] = beans
 	if self != nil {
 		bctx["self"] = self
@@ -538,6 +572,20 @@ func (c *Container) run(ctx context.Context, label string, action *wsl.Action, n
 		return nil, resp.GetError()
 	}
 	return resp.Response, nil
+}
+
+// isolatedContext copies a workflow context far enough that a run on the copy
+// cannot write into the original. "values" is the map a run writes its step
+// results to, so it is copied too.
+func isolatedContext(src map[string]interface{}) map[string]interface{} {
+	out := maps.Clone(src)
+	if out == nil {
+		out = map[string]interface{}{}
+	}
+	if values, ok := out["values"].(map[string]interface{}); ok {
+		out["values"] = maps.Clone(values)
+	}
+	return out
 }
 
 func copyAction(a *wsl.Action) *wsl.Action {

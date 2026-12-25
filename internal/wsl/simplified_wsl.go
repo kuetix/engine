@@ -316,7 +316,7 @@ func buildSimplifiedContainer(cst *SimplifiedCSTModule) (*Workflow, error) {
 	}
 	wf := &Workflow{Name: name, Type: ContainerType, States: map[string]*State{}}
 	for _, cb := range cst.Beans {
-		st := &State{Name: cb.NameTok.Lexeme, Action: simplifiedAction(cb.Action)}
+		st := &State{Name: cb.NameTok.Lexeme, Line: cb.NameTok.Pos.Line, Action: simplifiedAction(cb.Action)}
 		if _, dup := wf.States[st.Name]; dup {
 			return nil, &SemanticError{Msg: fmt.Sprintf("container '%s': duplicate bean '%s'", name, st.Name)}
 		}
@@ -686,6 +686,7 @@ func buildParallelStatePair(action *SimplifiedCSTAction, baseName string, wf *Wo
 
 	wf.States[forkName] = &State{
 		Name:          forkName,
+		Line:          action.Span.Start.Line,
 		Action:        act,
 		Parallel:      true,
 		ParallelCount: count,
@@ -695,6 +696,7 @@ func buildParallelStatePair(action *SimplifiedCSTAction, baseName string, wf *Wo
 	}
 	wf.States[waitName] = &State{
 		Name:       waitName,
+		Line:       action.Span.Start.Line,
 		Wait:       true,
 		JoinTarget: forkName,
 	}
@@ -792,6 +794,7 @@ func buildWorkflowFromActions(actions []SimplifiedCSTAction, cst *SimplifiedCSTM
 		// Create basic state
 		state := &State{
 			Name: stateName,
+			Line: action.Span.Start.Line,
 		}
 
 		// Build action
@@ -888,6 +891,7 @@ func addActionFlowToWorkflow(action *SimplifiedCSTAction, wf *Workflow, stateCou
 	// Create state
 	state := &State{
 		Name: stateName,
+		Line: action.Span.Start.Line,
 	}
 
 	// Build action

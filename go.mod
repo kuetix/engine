@@ -5,7 +5,7 @@ go 1.26.1
 require (
 	github.com/asaskevich/EventBus v0.0.0-20200907212545-49d423059eef
 	github.com/kuetix/container v0.1.0
-	github.com/kuetix/helpers v1.0.0
+	github.com/kuetix/helpers v1.0.1
 	github.com/kuetix/logger v1.0.0
 	github.com/kuetix/uuid v0.1.0
 	github.com/mark3labs/mcp-go v0.47.1
